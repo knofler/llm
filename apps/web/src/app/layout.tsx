@@ -32,8 +32,16 @@ const softwareJsonLd = {
   image: `${SITE_URL}/opengraph-image`,
   publisher: {
     "@type": "Organization",
+    "@id": "https://bluegreyboxes.com/#org",
     name: "Blue Grey Boxes",
     url: "https://bluegreyboxes.com",
+    sameAs: ["https://www.rummanahmed.com", "https://www.linkedin.com/in/rummanahmed/"],
+  },
+  author: {
+    "@type": "Person",
+    "@id": "https://www.rummanahmed.com/#person",
+    name: "Rumman Ahmed",
+    url: "https://www.rummanahmed.com",
   },
 };
 
@@ -93,7 +101,17 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             {children}
           </TrackSurface>
         </TrackProvider>
-        <footer className="px-4 py-3 text-center font-mono text-[11px] text-a-cap/70">{VERSION_LABEL}</footer>
+        <footer className="px-4 py-3 text-center font-mono text-[11px] text-a-cap/70">
+          {VERSION_LABEL}
+          {" · "}
+          <a href="https://bluegreyboxes.com/" className="underline-offset-2 hover:underline">
+            Part of Blue Grey Boxes
+          </a>
+          {" · "}
+          <a href="https://www.rummanahmed.com" rel="author" className="underline-offset-2 hover:underline">
+            Built by Rumman Ahmed, Solutions Architect
+          </a>
+        </footer>
         <PwaRegister />
       </body>
     </html>
