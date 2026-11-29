@@ -25,3 +25,11 @@ schedule.json
 .DS_Store
 *.log
 .vercel
+
+# optional training sandbox (training/): venv never committed
+training/.venv/
+__pycache__/
+training/data/
+training/adapters/
+training/fused/
+training/*.pt

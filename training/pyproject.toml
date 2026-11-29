@@ -1,0 +1,12 @@
+[project]
+name = "llm-training"
+version = "0.1.0"
+description = "Optional local training sandbox (LoRA / small models). Separate from the from-scratch course."
+requires-python = ">=3.11,<3.13"
+dependencies = [
+  "torch>=2.4",
+  "mlx-lm>=0.20; sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
+
+[tool.uv]
+package = false
