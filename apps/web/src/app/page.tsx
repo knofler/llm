@@ -46,6 +46,14 @@ function AdultHome() {
           );
         })}
       </ol>
+      <Link href="/lab" className="grid gap-2 rounded-[10px] border border-a-acc bg-a-panel p-5 transition-colors hover:bg-a-node sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+        <span className="grid gap-1.5">
+          <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-a-acc">After the stages · training lab</span>
+          <b className="font-display text-xl font-semibold leading-tight">Watch a model learn, one small change at a time</b>
+          <span className="text-a-stand">Train a real model in your browser. Change one thing, watch the chart move, and learn to read every line on it.</span>
+        </span>
+        <span className="font-display text-sm font-semibold text-a-acc">Open the lab →</span>
+      </Link>
     </main>
   );
 }
