@@ -3,7 +3,7 @@
 //
 //  1. Names come last. A real term (tokenizer, attention, …) may appear only in
 //     files for its own stage or later. Stage files live in a `stageN/` folder
-//     or under `app/learn/N/`; every other file counts as stage 0, so shared
+//     or under `app/learn/N/`; `lab/` files come after every stage; every other file counts as stage 0, so shared
 //     pages never leak a name early. The ladder is read from src/content/ladder.ts.
 //
 //  2. No blue. Every colour literal must have red >= blue, and the cool
@@ -70,6 +70,8 @@ if (problems.length) fail(problems);
 console.log(`guard: ${files.length} files clean (word ladder + no blue)`);
 
 function stageOf(rel) {
+  // The training lab comes after all seven stages, so every name is fair game there.
+  if (/(?:^|\/)lab\//.test(rel)) return stages.length + 1;
   const m = rel.match(/(?:^|\/)stage(\d+)\//) || rel.match(/app\/learn\/(\d+)\//);
   return m ? Number(m[1]) : 0;
 }

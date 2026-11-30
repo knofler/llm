@@ -65,6 +65,11 @@ test("a term in its own stage passes", () => {
   check({ "src/app/learn/5/page.tsx": `export const t = "you just built attention";` }, 0);
 });
 
+test("the lab comes after every stage, so all names pass there", () => {
+  check({ "src/components/lab/x.tsx": `export const t = "attention, safetensors and inference";` }, 0);
+  check({ "src/app/lab/page.tsx": `export const t = "a transformer";` }, 0);
+});
+
 test("comments and imports are ignored", () => {
   check({ "src/app/page.tsx": `// the tokenizer arrives in stage 1\nexport const t = 1;` }, 0);
 });

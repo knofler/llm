@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { STAGES } from "@/content/ladder";
 import { cn } from "@/lib/utils";
 
@@ -20,10 +21,16 @@ export function ModelSoFar({ now }: { now: number }) {
                 state === "later" && "border-dashed border-a-wire",
               )}
             >
-              <b className={cn("font-display text-[13.5px] leading-tight", state === "later" ? "font-normal text-a-cap" : "font-medium")}>{s.plain}</b>
-              <i className={cn("font-mono text-[11px] not-italic leading-snug", state === "now" ? "text-a-acc" : "text-a-cap")}>
-                {state === "now" ? "building now" : state === "built" ? `✓ stage ${s.n}` : `stage ${s.n}`}
-              </i>
+              <Link
+                href={`/learn/${s.n}`}
+                aria-current={state === "now" ? "page" : undefined}
+                className="grid gap-px rounded-md after:absolute after:inset-0 after:rounded-md hover:[&_b]:underline"
+              >
+                <b className={cn("font-display text-[13.5px] leading-tight underline-offset-2", state === "later" ? "font-normal text-a-cap" : "font-medium")}>{s.plain}</b>
+                <i className={cn("font-mono text-[11px] not-italic leading-snug", state === "now" ? "text-a-acc" : "text-a-cap")}>
+                  {state === "now" ? "building now" : state === "built" ? `✓ stage ${s.n}` : `stage ${s.n}`}
+                </i>
+              </Link>
             </li>
           );
         })}
