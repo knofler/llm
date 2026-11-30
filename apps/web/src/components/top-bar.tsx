@@ -72,7 +72,7 @@ export function TopBar({ authEnabled = false, userLabel = null }: TopBarProps) {
           {kids ? "My words" : "Word book"}
         </Link>
         {!kids && (
-          <Link href="/lab" className="font-mono text-sm text-a-cap underline-offset-4 hover:underline">
+          <Link href="/lab" className="hidden font-mono text-sm text-a-cap underline-offset-4 hover:underline sm:inline">
             Lab
           </Link>
         )}
