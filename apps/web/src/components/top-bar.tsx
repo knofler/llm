@@ -71,6 +71,11 @@ export function TopBar({ authEnabled = false, userLabel = null }: TopBarProps) {
         <Link href="/words" className={cn("text-sm underline-offset-4 hover:underline", kids ? "font-kid font-semibold text-k-soft" : "font-mono text-a-cap")}>
           {kids ? "My words" : "Word book"}
         </Link>
+        {!kids && (
+          <Link href="/lab" className="font-mono text-sm text-a-cap underline-offset-4 hover:underline">
+            Lab
+          </Link>
+        )}
         <BrainButton serverBrain={serverBrain} />
         {authEnabled &&
           (userLabel ? (
