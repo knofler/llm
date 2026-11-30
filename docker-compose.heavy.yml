@@ -1,0 +1,8 @@
+# Heavy local runs only, never the default stack. `next dev` compiles every
+# route during a full e2e run and can exceed the default 1g app ceiling:
+#   docker compose -f docker-compose.yml -f docker-compose.heavy.yml up -d app
+#   docker compose --profile e2e run --rm --no-deps e2e
+#   docker compose down
+services:
+  app:
+    mem_limit: 2g

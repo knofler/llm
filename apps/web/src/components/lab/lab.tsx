@@ -6,6 +6,7 @@ import { LossChart, smooth, type Series } from "./chart";
 import { LESSONS, type Lesson, type Variant } from "./lessons";
 import { cleanWords, Run, softmax } from "./model";
 import { Recap } from "./recap";
+import { TinyTransformer } from "./transformer";
 
 const primary = "cursor-pointer rounded-md border border-a-acc bg-a-acc px-3.5 py-2 font-display text-sm font-semibold text-a-acc-ink disabled:cursor-not-allowed disabled:opacity-40";
 const secondary = "cursor-pointer rounded-md border border-a-acc px-3.5 py-2 font-display text-sm font-semibold text-a-acc disabled:cursor-not-allowed disabled:opacity-40";
@@ -13,7 +14,9 @@ const tertiary = "cursor-pointer rounded-md border border-a-wire px-3.5 py-2 fon
 const panel = "rounded-[10px] border border-a-rule bg-a-panel";
 const eyebrow = "font-mono text-xs font-medium uppercase tracking-[0.1em] text-a-acc";
 
-const TOTAL = LESSONS.length + 1;
+// The seven lessons, then reading a real chart, then a real transformer.
+const TOTAL = LESSONS.length + 2;
+const EXTRA = ["Read a real chart", "Train a tiny transformer"];
 
 export function TrainingLab() {
   const [at, setAt] = useState(0);
@@ -41,13 +44,19 @@ export function TrainingLab() {
                 i === at ? "border-a-acc bg-a-acc text-a-acc-ink" : i < at ? "border-a-acc text-a-acc" : "border-a-wire text-a-cap",
               )}
             >
-              {i + 1}. {i < LESSONS.length ? LESSONS[i].title : "Read a real chart"}
+              {i + 1}. {i < LESSONS.length ? LESSONS[i].title : EXTRA[i - LESSONS.length]}
             </button>
           </li>
         ))}
       </ol>
 
-      {at < LESSONS.length ? <Step key={at} n={at} lesson={LESSONS[at]} /> : <Recap />}
+      {at < LESSONS.length ? (
+        <Step key={at} n={at} lesson={LESSONS[at]} />
+      ) : at === LESSONS.length ? (
+        <Recap label={`Step ${at + 1} of ${TOTAL}`} />
+      ) : (
+        <TinyTransformer label={`Step ${at + 1} of ${TOTAL}`} />
+      )}
 
       <div className="flex flex-wrap gap-2.5">
         <button type="button" className={tertiary} disabled={at === 0} onClick={() => setAt(at - 1)}>
