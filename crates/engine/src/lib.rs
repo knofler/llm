@@ -4,4 +4,5 @@
 //! Agents may scaffold (crates, build, CI, failing tests) but must not implement
 //! engine logic. Each stage starts as a stub plus a failing test.
 
+pub mod bigram;
 pub mod tokenizer;
