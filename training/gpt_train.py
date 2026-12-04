@@ -9,6 +9,7 @@ Same pipeline as apps/web/scripts/train.ts, about 400x bigger:
     uv run python gpt_train.py                   # default run (~10.8M params)
     uv run python gpt_train.py --steps 200       # quick check
     uv run python gpt_train.py --device cpu      # no GPU
+    uv run python gpt_train.py --tokenizer bpe   # byte-level BPE (bpe.py), vocab 1024
 
 Corpus: Tiny Shakespeare (public domain, ~1.1M chars), downloaded to
 data/shakespeare.txt on first run. Outputs go to runs/torch-gpt/ (gitignored):
@@ -29,25 +30,13 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from bpe import BpeTokenizer, CharTokenizer, tokenizer_from_dict
+
 HERE = Path(__file__).resolve().parent
 CORPUS_URL = "https://raw.githubusercontent.com/karpathy/char-rnn/master/data/tinyshakespeare/input.txt"
 
 
-# ── 1. tokenizer ─────────────────────────────────────────────────────────────
-class CharTokenizer:
-    def __init__(self, vocab: list[str]):
-        self.vocab = vocab
-        self.stoi = {c: i for i, c in enumerate(vocab)}
-
-    @classmethod
-    def fit(cls, text: str) -> "CharTokenizer":
-        return cls(sorted(set(text)))
-
-    def encode(self, s: str) -> list[int]:
-        return [self.stoi[c] for c in s]
-
-    def decode(self, ids) -> str:
-        return "".join(self.vocab[i] for i in ids)
+# ── 1. tokenizer: char or byte-level BPE, see bpe.py ─────────────────────────
 
 
 # ── 2. dataset ───────────────────────────────────────────────────────────────
@@ -178,6 +167,8 @@ def pick_device(want: str | None) -> str:
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--tokenizer", choices=["char", "bpe"], default="char")
+    ap.add_argument("--vocab-size", type=int, default=1024, help="BPE only: bytes + merges")
     ap.add_argument("--steps", type=int, default=3000)
     ap.add_argument("--batch", type=int, default=64)
     ap.add_argument("--ctx", type=int, default=256)
@@ -191,23 +182,28 @@ def main():
     ap.add_argument("--eval-batches", type=int, default=20)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--device")
-    ap.add_argument("--out", default=str(HERE / "runs" / "torch-gpt"))
+    ap.add_argument("--out")
     a = ap.parse_args()
 
     torch.manual_seed(a.seed)
     device = pick_device(a.device)
-    out = Path(a.out)
+    out = Path(a.out or HERE / "runs" / ("torch-gpt" if a.tokenizer == "char" else f"torch-gpt-bpe{a.vocab_size}"))
     out.mkdir(parents=True, exist_ok=True)
 
-    # 1. tokenizer  2. dataset (90/10 split, as in the lab)
+    # 1. tokenizer, fitted on the training text only  2. dataset: 90/10 split by characters, then encoded
     text = load_corpus(HERE / "data" / "shakespeare.txt")
-    tok = CharTokenizer.fit(text)
-    ids = torch.tensor(tok.encode(text), dtype=torch.long)
-    n = int(0.9 * len(ids))
-    splits = {"train": ids[:n], "val": ids[n:]}
+    cut = int(0.9 * len(text))
+    raw = {"train": text[:cut], "val": text[cut:]}
+    t_tok = time.time()
+    tok = CharTokenizer.train(text) if a.tokenizer == "char" else BpeTokenizer.train(raw["train"], a.vocab_size)
+    splits = {k: torch.tensor(tok.encode(v), dtype=torch.long) for k, v in raw.items()}
+    t_tok = time.time() - t_tok
+    # A token loss can't be compared across tokenizers; loss per character can.
+    chars_per_token = {k: len(raw[k]) / len(splits[k]) for k in splits}
+    per_char = lambda loss, k="val": loss / chars_per_token[k]
 
     # 3. model
-    cfg = GptConfig(vocab=len(tok.vocab), ctx=a.ctx, dim=a.dim, heads=a.heads, layers=a.layers, dropout=a.dropout)
+    cfg = GptConfig(vocab=tok.vocab_size, ctx=a.ctx, dim=a.dim, heads=a.heads, layers=a.layers, dropout=a.dropout)
     model = Gpt(cfg).to(device)
     params = sum(p.numel() for p in model.parameters())
     decay = [p for p in model.parameters() if p.dim() >= 2]
@@ -215,7 +211,8 @@ def main():
     opt = torch.optim.AdamW([{"params": decay, "weight_decay": 0.1}, {"params": no_decay, "weight_decay": 0.0}], lr=a.lr, betas=(0.9, 0.99))
 
     print(f"device {device} · torch {torch.__version__}")
-    print(f"corpus {len(text):,} chars · vocab {cfg.vocab} · train {len(splits['train']):,} / val {len(splits['val']):,} tokens")
+    print(f"corpus {len(text):,} chars · {tok.kind} tokenizer, vocab {cfg.vocab} ({t_tok:.0f}s) · {chars_per_token['val']:.2f} chars/token")
+    print(f"train {len(splits['train']):,} / val {len(splits['val']):,} tokens · a window of {cfg.ctx} tokens ≈ {cfg.ctx * chars_per_token['val']:.0f} chars")
     print(f"model {params:,} parameters · ctx {cfg.ctx} · dim {cfg.dim} · {cfg.heads} heads · {cfg.layers} layers")
     print(f"start loss should be ln({cfg.vocab}) = {math.log(cfg.vocab):.3f}")
 
@@ -229,7 +226,7 @@ def main():
         m.train()
         return s
 
-    ckpt = lambda step: {"cfg": asdict(cfg), "vocab": tok.vocab, "step": step, "model": model.state_dict()}
+    ckpt = lambda step: {"cfg": asdict(cfg), "tokenizer": tok.to_dict(), "step": step, "model": model.state_dict()}
     best_file, last_file = out / "best.pt", out / "last.pt"
 
     gen = torch.Generator().manual_seed(a.seed)
@@ -244,8 +241,8 @@ def main():
             if is_best:
                 best = {"step": step, "val": e["val"]}
                 torch.save(ckpt(step), best_file)
-            evals.append({"step": step, "train": round(e["train"], 4), "val": round(e["val"], 4)})
-            print(f"step {step:5d}  train {e['train']:.3f}  val {e['val']:.3f}{'  *best' if is_best else ''}  ({time.time() - t0:.0f}s)", flush=True)
+            evals.append({"step": step, "train": round(e["train"], 4), "val": round(e["val"], 4), "valPerChar": round(per_char(e["val"]), 4)})
+            print(f"step {step:5d}  train {e['train']:.3f}  val {e['val']:.3f}  (val/char {per_char(e['val']):.3f}){'  *best' if is_best else ''}  ({time.time() - t0:.0f}s)", flush=True)
         if step == a.steps:
             break
         if step in marks:
@@ -268,6 +265,7 @@ def main():
     saved = torch.load(best_file, map_location=device)
     reloaded = Gpt(GptConfig(**saved["cfg"])).to(device)
     reloaded.load_state_dict(saved["model"])
+    tok = tokenizer_from_dict(saved["tokenizer"])  # the checkpoint carries its own letter book
     final = evaluate(reloaded, splits, a.eval_batches, a.batch, device)
     if abs(final["val"] - best["val"]) > 1e-3:
         raise SystemExit(f"reloaded checkpoint scores {final['val']}, expected {best['val']}")
@@ -279,12 +277,13 @@ def main():
         "train": {k: getattr(a, k) for k in ("steps", "batch", "lr", "warmup", "eval_every", "eval_batches", "seed")},
         "params": params,
         "corpus": {"name": "tiny-shakespeare", "chars": len(text)},
+        "tokenizer": {"kind": tok.kind, "vocab": cfg.vocab, "charsPerToken": {k: round(v, 4) for k, v in chars_per_token.items()}, "seconds": round(t_tok, 1)},
         "tokens": {"train": len(splits["train"]), "val": len(splits["val"])},
         "start": round(math.log(cfg.vocab), 4),
         "loss": train_loss,
         "evals": evals,
         "last": evals[-1],
-        "best": {"step": best["step"], "train": round(final["train"], 4), "val": round(final["val"], 4), "perplexity": round(math.exp(final["val"]), 3), "sample": best_sample},
+        "best": {"step": best["step"], "train": round(final["train"], 4), "val": round(final["val"], 4), "perplexity": round(math.exp(final["val"]), 3), "valPerChar": round(per_char(final["val"]), 4), "charPerplexity": round(math.exp(per_char(final["val"])), 3), "sample": best_sample},
         "samples": samples,
         "checkpoint": {"bytes": best_file.stat().st_size, "reloaded": True},
         "seconds": round(seconds),
@@ -297,6 +296,7 @@ def main():
     first, last = evals[0], evals[-1]
     print(f"\ndone in {seconds:.0f}s ({a.steps / seconds:.1f} steps/s)")
     print(f"train loss {first['train']:.3f} → {last['train']:.3f}   val loss {first['val']:.3f} → best {final['val']:.3f} at step {best['step']} (last {last['val']:.3f})   val perplexity {math.exp(final['val']):.2f}")
+    print(f"per character: val loss {per_char(final['val']):.3f} · perplexity {math.exp(per_char(final['val'])):.2f}  (comparable across tokenizers)")
     print(f"best checkpoint {best_file} ({best_file.stat().st_size / 1e6:.1f} MB) reloaded from disk and re-scored identically")
     print(f"--- best checkpoint writes ---\n{best_sample}\n---")
     for s in samples:

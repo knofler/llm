@@ -65,6 +65,24 @@ It follows the same pipeline as `apps/web/scripts/train.ts`:
 
 A full run uses about 0.5 GB of RAM plus about 4.4 GB of GPU unified memory.
 
+### Tokenizers: char vs byte-level BPE
+
+`--tokenizer bpe` swaps the letter book for byte-level BPE, written from scratch in `bpe.py`. It starts from the 256 bytes and glues the most common neighbouring pair into a new token, again and again, until there are `--vocab-size` tokens (default 1024).
+
+- Merges never cross word edges (GPT-2-style chunking).
+- The merges are learned from the training split only.
+- At vocab 1024, one token covers about 2.26 characters, so a 256-token window sees about 580 characters.
+
+A loss per token can't be compared across tokenizers, so every eval also prints the **val loss per character** (`val/char`). That is the number to compare.
+
+The checkpoint stores its tokenizer, so a reloaded model decodes on its own.
+
+```bash
+uv run python gpt_train.py --tokenizer bpe                     # → runs/torch-gpt-bpe1024/
+uv run python gpt_train.py --tokenizer bpe --vocab-size 2048
+uv run python -m unittest -v test_bpe                          # tokenizer tests
+```
+
 Keep `data/`, `runs/`, `adapters/`, `fused/` and `*.pt` out of git. They're ignored.
 
 ## Notes
