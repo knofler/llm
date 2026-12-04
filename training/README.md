@@ -41,11 +41,31 @@ uv run mlx_lm.fuse --model mlx-community/Qwen2.5-0.5B-Instruct-4bit \
 
 Models download from Hugging Face into `~/.cache/huggingface` (outside the repo). Start with a 0.5B–1.5B 4-bit model, which fits easily in unified memory.
 
-## Small model from scratch (torch, any device)
+## Small model from scratch (torch, any device): `gpt_train.py`
 
-Use the `Tiny` model in `smoke.py` as a starting point: raise `STEPS`, feed real token batches instead of random ones,
-and save with `torch.save(model.state_dict(), "ckpt.pt")`. Keep `data/`, `adapters/`, `fused/` and `*.pt` out of git
-(they're ignored below).
+This is the lab's tiny transformer (`apps/web/src/components/lab/gpt.ts`) rebuilt in PyTorch, about 400 times bigger. It is a pre-LN GPT with causal attention, GELU MLPs, AdamW and warmup plus cosine decay.
+
+By default it trains a model of about 10.8M parameters, character by character, on Tiny Shakespeare. The corpus is public domain, about 1.1M characters, and downloads to `data/` on the first run.
+
+```bash
+cd training
+uv run python gpt_train.py                 # full run: 3000 steps, about 20 min on an M5 Pro (MPS)
+uv run python gpt_train.py --steps 200     # quick check
+uv run python gpt_train.py --device cpu --dim 128 --layers 4 --heads 4 --ctx 128   # small, CPU only
+```
+
+It follows the same pipeline as `apps/web/scripts/train.ts`:
+
+1. Fit the tokenizer.
+2. Split the data 90/10 into train and validation.
+3. Train, evaluating every `--eval-every` steps on fixed windows.
+4. Keep the checkpoint with the lowest validation loss (`runs/torch-gpt/best.pt`).
+5. Reload that checkpoint from disk and re-score it. The run fails if the score doesn't match.
+6. Write samples and `runs/torch-gpt/summary.json`.
+
+A full run uses about 0.5 GB of RAM plus about 4.4 GB of GPU unified memory.
+
+Keep `data/`, `runs/`, `adapters/`, `fused/` and `*.pt` out of git. They're ignored.
 
 ## Notes
 
