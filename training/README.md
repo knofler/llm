@@ -83,7 +83,35 @@ uv run python gpt_train.py --tokenizer bpe --vocab-size 2048
 uv run python -m unittest -v test_bpe                          # tokenizer tests
 ```
 
-Keep `data/`, `runs/`, `adapters/`, `fused/` and `*.pt` out of git. They're ignored.
+### Export: safetensors and GGUF, run with numpy only (`export.py`, `weights.py`, `npgpt.py`)
+
+A `.pt` checkpoint is a Python pickle. Only Python can read it, and loading one can run code. `export.py` writes the best checkpoint into plain-byte formats, with both writers built from scratch in `weights.py`:
+
+| File | What it is | Char model size |
+|---|---|---|
+| `model.safetensors` | float32, with the config and tokenizer in the header | 43.2 MB |
+| `model-f32.gguf` | GGUF v3 (the llama.cpp format), float32 | 43.2 MB |
+| `model-f16.gguf` | half precision | 21.7 MB |
+| `model-q8_0.gguf` | Q8_0: each block of 32 weights → one f16 scale + 32 int8s | 11.6 MB |
+
+`npgpt.py` is the whole forward pass in plain numpy: embeddings, causal attention, GELU MLP and layer norms, with no torch. `export.py` uses it to prove each file still holds the same model:
+
+- **Exact round trip.** The safetensors and f32 GGUF files give back exactly the checkpoint's numbers.
+- **Logits match torch.** numpy's logits match torch's to within 1e-3. The measured difference is 1.8e-5.
+- **Loss is unchanged.** Val loss per character, scored from each file over 32 fixed val windows, stays within 1e-4 of torch for f32 and within 0.01 for f16 and q8_0. In practice q8_0 moved it by less than 1e-4 on both models.
+
+It writes `export.json` next to the checkpoint.
+
+```bash
+uv run python export.py                                    # runs/torch-gpt/best.pt → files + export.json
+uv run python export.py runs/torch-gpt-bpe1024/best.pt
+uv run python npgpt.py runs/torch-gpt/model-q8_0.gguf --prompt "JULIET:" --n 300   # ~50 tokens/s on CPU
+uv run python -m unittest -v test_weights
+```
+
+The files also open with the official readers: `safetensors.numpy.load_file`, and llama.cpp's `gguf.GGUFReader` with `gguf.quants.dequantize`. Both decode them bit for bit. The GGUF architecture is a custom `llmlab-gpt`, so llama.cpp itself can read the file but can't run it. `npgpt.py` is the engine.
+
+Keep `data/`, `runs/`, `adapters/`, `fused/` and `*.pt` out of git. They're ignored. Exported files live in `runs/`.
 
 ## Notes
 
