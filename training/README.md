@@ -41,11 +41,77 @@ uv run mlx_lm.fuse --model mlx-community/Qwen2.5-0.5B-Instruct-4bit \
 
 Models download from Hugging Face into `~/.cache/huggingface` (outside the repo). Start with a 0.5B–1.5B 4-bit model, which fits easily in unified memory.
 
-## Small model from scratch (torch, any device)
+## Small model from scratch (torch, any device): `gpt_train.py`
 
-Use the `Tiny` model in `smoke.py` as a starting point: raise `STEPS`, feed real token batches instead of random ones,
-and save with `torch.save(model.state_dict(), "ckpt.pt")`. Keep `data/`, `adapters/`, `fused/` and `*.pt` out of git
-(they're ignored below).
+This is the lab's tiny transformer (`apps/web/src/components/lab/gpt.ts`) rebuilt in PyTorch, about 400 times bigger. It is a pre-LN GPT with causal attention, GELU MLPs, AdamW and warmup plus cosine decay.
+
+By default it trains a model of about 10.8M parameters, character by character, on Tiny Shakespeare. The corpus is public domain, about 1.1M characters, and downloads to `data/` on the first run.
+
+```bash
+cd training
+uv run python gpt_train.py                 # full run: 3000 steps, about 20 min on an M5 Pro (MPS)
+uv run python gpt_train.py --steps 200     # quick check
+uv run python gpt_train.py --device cpu --dim 128 --layers 4 --heads 4 --ctx 128   # small, CPU only
+```
+
+It follows the same pipeline as `apps/web/scripts/train.ts`:
+
+1. Fit the tokenizer.
+2. Split the data 90/10 into train and validation.
+3. Train, evaluating every `--eval-every` steps on fixed windows.
+4. Keep the checkpoint with the lowest validation loss (`runs/torch-gpt/best.pt`).
+5. Reload that checkpoint from disk and re-score it. The run fails if the score doesn't match.
+6. Write samples and `runs/torch-gpt/summary.json`.
+
+A full run uses about 0.5 GB of RAM plus about 4.4 GB of GPU unified memory.
+
+### Tokenizers: char vs byte-level BPE
+
+`--tokenizer bpe` swaps the letter book for byte-level BPE, written from scratch in `bpe.py`. It starts from the 256 bytes and glues the most common neighbouring pair into a new token, again and again, until there are `--vocab-size` tokens (default 1024).
+
+- Merges never cross word edges (GPT-2-style chunking).
+- The merges are learned from the training split only.
+- At vocab 1024, one token covers about 2.26 characters, so a 256-token window sees about 580 characters.
+
+A loss per token can't be compared across tokenizers, so every eval also prints the **val loss per character** (`val/char`). That is the number to compare.
+
+The checkpoint stores its tokenizer, so a reloaded model decodes on its own.
+
+```bash
+uv run python gpt_train.py --tokenizer bpe                     # → runs/torch-gpt-bpe1024/
+uv run python gpt_train.py --tokenizer bpe --vocab-size 2048
+uv run python -m unittest -v test_bpe                          # tokenizer tests
+```
+
+### Export: safetensors and GGUF, run with numpy only (`export.py`, `weights.py`, `npgpt.py`)
+
+A `.pt` checkpoint is a Python pickle. Only Python can read it, and loading one can run code. `export.py` writes the best checkpoint into plain-byte formats, with both writers built from scratch in `weights.py`:
+
+| File | What it is | Char model size |
+|---|---|---|
+| `model.safetensors` | float32, with the config and tokenizer in the header | 43.2 MB |
+| `model-f32.gguf` | GGUF v3 (the llama.cpp format), float32 | 43.2 MB |
+| `model-f16.gguf` | half precision | 21.7 MB |
+| `model-q8_0.gguf` | Q8_0: each block of 32 weights → one f16 scale + 32 int8s | 11.6 MB |
+
+`npgpt.py` is the whole forward pass in plain numpy: embeddings, causal attention, GELU MLP and layer norms, with no torch. `export.py` uses it to prove each file still holds the same model:
+
+- **Exact round trip.** The safetensors and f32 GGUF files give back exactly the checkpoint's numbers.
+- **Logits match torch.** numpy's logits match torch's to within 1e-3. The measured difference is 1.8e-5.
+- **Loss is unchanged.** Val loss per character, scored from each file over 32 fixed val windows, stays within 1e-4 of torch for f32 and within 0.01 for f16 and q8_0. In practice q8_0 moved it by less than 1e-4 on both models.
+
+It writes `export.json` next to the checkpoint.
+
+```bash
+uv run python export.py                                    # runs/torch-gpt/best.pt → files + export.json
+uv run python export.py runs/torch-gpt-bpe1024/best.pt
+uv run python npgpt.py runs/torch-gpt/model-q8_0.gguf --prompt "JULIET:" --n 300   # ~50 tokens/s on CPU
+uv run python -m unittest -v test_weights
+```
+
+The files also open with the official readers: `safetensors.numpy.load_file`, and llama.cpp's `gguf.GGUFReader` with `gguf.quants.dequantize`. Both decode them bit for bit. The GGUF architecture is a custom `llmlab-gpt`, so llama.cpp itself can read the file but can't run it. `npgpt.py` is the engine.
+
+Keep `data/`, `runs/`, `adapters/`, `fused/` and `*.pt` out of git. They're ignored. Exported files live in `runs/`.
 
 ## Notes
 

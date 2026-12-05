@@ -7,6 +7,7 @@ export type Series = {
   train: number[];
   check: { step: number; score: number }[];
   steps: number;
+  /** Best possible loss, when it is known (NaN for real models: nobody knows it). */
   floor: number;
   /** Batched runs get a thin raw line plus a bold smoothed line. */
   noisy: boolean;
@@ -98,7 +99,7 @@ export function LossChart({
             ))}
             {current && (
               <>
-                <line x1="0" x2="100" y1={y(current.floor)} y2={y(current.floor)} stroke="#9a958c" strokeWidth="1.5" strokeDasharray="6 4" vectorEffect="non-scaling-stroke" />
+                {Number.isFinite(current.floor) && <line x1="0" x2="100" y1={y(current.floor)} y2={y(current.floor)} stroke="#9a958c" strokeWidth="1.5" strokeDasharray="6 4" vectorEffect="non-scaling-stroke" />}
                 {current.noisy ? (
                   <>
                     <polyline points={sample(current.train)} fill="none" stroke={ACC} strokeOpacity="0.35" strokeWidth="1" vectorEffect="non-scaling-stroke" />
@@ -141,9 +142,11 @@ export function LossChart({
       <figcaption className="flex flex-wrap gap-x-4 gap-y-1 pl-[42px] font-mono text-[11px] text-a-stand">
         <Key swatch="bg-a-acc">training loss</Key>
         {(current?.check.length ?? 0) > 1 && <Key swatch="bg-[#f2c14e]">checking loss (validation)</Key>}
-        <Key swatch="border-t-2 border-dashed border-a-cap" line>
-          floor (best possible)
-        </Key>
+        {(!current || Number.isFinite(current.floor)) && (
+          <Key swatch="border-t-2 border-dashed border-a-cap" line>
+            floor (best possible)
+          </Key>
+        )}
         <Key swatch="border-t-2 border-dotted border-a-stand" line>
           start: ln(vocabulary)
         </Key>
