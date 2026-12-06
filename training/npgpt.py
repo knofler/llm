@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 from pathlib import Path
 
 import numpy as np
@@ -66,18 +67,34 @@ class NpGpt:
         y = x @ self.w[f"{name}.weight"].T  # torch stores Linear weights as (out, in)
         return y + self.w[f"{name}.bias"] if bias else y
 
-    def forward(self, idx: np.ndarray) -> np.ndarray:
-        """idx (B, T) token ids → logits (B, T, vocab)."""
+    def forward(self, idx: np.ndarray, cache: list | None = None) -> np.ndarray:
+        """idx (B, T) token ids → logits (B, T, vocab).
+
+        cache: pass a list (empty to start) to keep each layer's keys and values.
+        The next call then sends only the NEW tokens: they attend to everything
+        stored, and nothing earlier is recomputed. That is the KV cache.
+        """
         B, T = idx.shape
         C, H = self.cfg["dim"], self.cfg["heads"]
         w = self.w
-        x = w["wte.weight"][idx] + w["wpe.weight"][:T]
-        future = np.triu(np.ones((T, T), dtype=bool), 1)
+        start = cache[0][0].shape[2] if cache else 0  # tokens already seen
+        if start + T > self.cfg["ctx"]:
+            raise ValueError(f"context {start + T} > {self.cfg['ctx']}")
+        x = w["wte.weight"][idx] + w["wpe.weight"][start : start + T]
+        # query t sits at position start+t and may only see keys at or before it
+        future = np.arange(start + T)[None, :] > (start + np.arange(T))[:, None]
         for i in range(self.cfg["layers"]):
             p = f"blocks.{i}"
             h = layer_norm(x, w[f"{p}.ln1.weight"], w[f"{p}.ln1.bias"])
             q, k, v = np.split(self.lin(h, f"{p}.attn.qkv"), 3, axis=-1)
             q, k, v = (t.reshape(B, T, H, C // H).transpose(0, 2, 1, 3) for t in (q, k, v))
+            if cache is not None:
+                if i < len(cache):
+                    k = np.concatenate([cache[i][0], k], axis=2)
+                    v = np.concatenate([cache[i][1], v], axis=2)
+                    cache[i] = (k, v)
+                else:
+                    cache.append((k, v))
             att = q @ k.transpose(0, 1, 3, 2) / np.sqrt(C // H)
             att = softmax(np.where(future, -np.inf, att))  # no peeking at later tokens
             y = (att @ v).transpose(0, 2, 1, 3).reshape(B, T, C)
@@ -92,11 +109,22 @@ class NpGpt:
         logp = logits - np.log(np.exp(logits).sum(-1, keepdims=True))
         return float(-np.take_along_axis(logp, targets[..., None], -1).mean())
 
-    def generate(self, prompt: str, n: int = 200, temperature: float = 0.8, seed: int = 7) -> str:
+    def generate(self, prompt: str, n: int = 200, temperature: float = 0.8, seed: int = 7, kv_cache: bool = True) -> str:
+        """With kv_cache the prompt is read once, then each step feeds one token.
+        Positions are learned (wpe), so once the window is full every token's
+        position shifts and the window has to be re-read: from there on, each
+        step falls back to a full pass, exactly what kv_cache=False does throughout.
+        Both paths give the same text for the same seed."""
         rng = np.random.default_rng(seed)
         ids = self.tok.encode(prompt)
+        ctx, cache, fed = self.cfg["ctx"], [], 0
         for _ in range(n):
-            logits = self.forward(np.array([ids[-self.cfg["ctx"] :]]))[0, -1]
+            if kv_cache and fed and len(ids) <= ctx:
+                logits = self.forward(np.array([ids[fed:]]), cache)[0, -1]
+            else:
+                cache = []
+                logits = self.forward(np.array([ids[-ctx:]]), cache if kv_cache else None)[0, -1]
+            fed = len(ids)
             ids.append(int(rng.choice(len(logits), p=softmax(logits.astype(np.float64) / temperature))))
         return self.tok.decode(ids)
 
@@ -108,9 +136,12 @@ def main():
     ap.add_argument("--n", type=int, default=200)
     ap.add_argument("--temperature", type=float, default=0.8)
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--no-cache", action="store_true", help="re-read the whole window every step (slow)")
     a = ap.parse_args()
     m = NpGpt.load(a.model)
-    print(m.generate(a.prompt.replace("\\n", "\n"), a.n, a.temperature, a.seed))
+    t0 = time.time()
+    print(m.generate(a.prompt.replace("\\n", "\n"), a.n, a.temperature, a.seed, kv_cache=not a.no_cache))
+    print(f"--- {a.n} tokens in {time.time() - t0:.1f}s ({a.n / (time.time() - t0):.0f} tokens/s, kv cache {'off' if a.no_cache else 'on'})")
 
 
 if __name__ == "__main__":
