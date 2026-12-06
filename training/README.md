@@ -117,6 +117,37 @@ Positions are learned (`wpe`), so once the 256-token window is full, every token
 
 The files also open with the official readers: `safetensors.numpy.load_file`, and llama.cpp's `gguf.GGUFReader` with `gguf.quants.dequantize`. Both decode them bit for bit. The GGUF architecture is a custom `llmlab-gpt`, so llama.cpp itself can read the file but can't run it. `npgpt.py` is the engine.
 
+### Fine-tuning to follow a format (SFT): `sft.py`
+
+A pretrained model continues text. Supervised fine-tuning (SFT) teaches it to answer. `sft.py` takes the char model and teaches it a tiny chat format, built from the corpus itself:
+
+```
+Q: a line with crown
+A: Upon his head, the golden crown of France.
+```
+
+The answer must be one line, 15 to 90 characters, that uses the named word, and then it must stop. Pretraining never saw `Q:` or `A:`.
+
+- **Loss mask.** Only the answer characters, plus the newline that ends the answer, are scored. Every other target is set to `-100`, which `cross_entropy` skips. The question is context to read, not text to learn to write. That mask is the difference between SFT and more pretraining.
+- **Every word, shuffled.** Each training line is paired with each of its words (49k pairs). With one fixed word per line, the model memorised the lines and ignored the question.
+- **Rehearsal (`--mix 0.25`).** A quarter of each batch is plain corpus text, so the tuning doesn't wipe out what pretraining taught.
+- **Pick by the skill, not the loss.** The checkpoint is chosen by the follow rate on 100 dev questions. In testing, the lowest-loss step followed the format only 35% of the time, against 52% for a slightly later step.
+
+Results on 200 held-out questions, built from val-split lines, with one worked example in every prompt for both models:
+
+| | follows format | answer loss / char | plain val loss / char |
+|---|---|---|---|
+| base model | 0% | 1.540 | 1.470 |
+| after SFT (1000 steps, lr 1e-3) | **52%** | 1.346 | 1.491 |
+
+The run takes about 4 minutes on an M5 Pro (MPS) and peaks at 0.64 GB of host RAM. Two settings mattered most: at lr 3e-4 the follow rate stalled at 14%, and without rehearsal the plain loss rose to 1.58. The tuned `best.pt` exports and runs with `export.py` and `npgpt.py` like any other checkpoint.
+
+```bash
+uv run python sft.py                         # runs/torch-gpt/best.pt → runs/torch-gpt-sft/ (best.pt, summary.json)
+uv run python sft.py --lr 3e-4 --mix 0       # the slower, more forgetful settings, for comparison
+uv run python -m unittest -v test_sft
+```
+
 Keep `data/`, `runs/`, `adapters/`, `fused/` and `*.pt` out of git. They're ignored. Exported files live in `runs/`.
 
 ## Notes
