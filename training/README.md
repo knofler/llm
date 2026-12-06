@@ -105,9 +105,15 @@ It writes `export.json` next to the checkpoint.
 ```bash
 uv run python export.py                                    # runs/torch-gpt/best.pt → files + export.json
 uv run python export.py runs/torch-gpt-bpe1024/best.pt
-uv run python npgpt.py runs/torch-gpt/model-q8_0.gguf --prompt "JULIET:" --n 300   # ~50 tokens/s on CPU
+uv run python npgpt.py runs/torch-gpt/model-q8_0.gguf --prompt "JULIET:" --n 200   # KV cache on: ~110 tokens/s on CPU
 uv run python -m unittest -v test_weights
 ```
+
+**KV cache.** By default `npgpt.py` reads the prompt once, keeps every layer's keys and values, and then feeds one new token per step. Without a cache (`--no-cache`), every step re-reads the whole window.
+
+Both paths give the same text for the same seed, and a test checks this. For 240 tokens from `ROMEO:` on the q8_0 char model, the cache gives about 110 tokens/s, against 34 without it, a 3.2× speed-up.
+
+Positions are learned (`wpe`), so once the 256-token window is full, every token's position shifts and the window has to be re-read. From then on, each step is a full pass. That's why a 600-token run gains much less: 33 against 26 tokens/s. Models with rotary positions don't have this limit.
 
 The files also open with the official readers: `safetensors.numpy.load_file`, and llama.cpp's `gguf.GGUFReader` with `gguf.quants.dequantize`. Both decode them bit for bit. The GGUF architecture is a custom `llmlab-gpt`, so llama.cpp itself can read the file but can't run it. `npgpt.py` is the engine.
 

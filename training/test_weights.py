@@ -74,5 +74,22 @@ class NumpyForward(unittest.TestCase):
             self.assertTrue(m.generate("the", n=5).startswith("the"))
 
 
+    def test_kv_cache_matches_full_pass(self):
+        torch.manual_seed(0)
+        bpe = BpeTokenizer.train("the cat sat on the mat " * 30, vocab_size=300)
+        cfg = {"vocab": bpe.vocab_size, "ctx": 16, "dim": 32, "heads": 4, "layers": 2}
+        model = Gpt(GptConfig(**cfg, dropout=0.0)).eval()
+        m = NpGpt({k: v.numpy() for k, v in model.state_dict().items()}, cfg, bpe.to_dict())
+        idx = np.random.default_rng(2).integers(0, cfg["vocab"], (1, 16))
+        full = m.forward(idx)
+        cache: list = []
+        parts = [m.forward(idx[:, :5], cache)] + [m.forward(idx[:, t : t + 1], cache) for t in range(5, 16)]
+        np.testing.assert_allclose(np.concatenate(parts, axis=1), full, atol=1e-5)
+        with self.assertRaises(ValueError):
+            m.forward(idx[:, :1], cache)  # window full
+        # same text both ways, including past the 16-token window
+        self.assertEqual(m.generate("the cat", n=30, kv_cache=True), m.generate("the cat", n=30, kv_cache=False))
+
+
 if __name__ == "__main__":
     unittest.main()
