@@ -63,6 +63,7 @@ def main():
 
     # 1. write the files
     shape = {k: cfg[k] for k in ("vocab", "ctx", "dim", "heads", "layers")}
+    shape["pos"] = cfg.get("pos", "learned")  # checkpoints from before rotary positions have none
     write_safetensors(out / "model.safetensors", tensors, {"cfg": json.dumps(shape), "tokenizer": json.dumps(tok_dict), "step": str(saved["step"])})
     gguf_meta = {
         "general.architecture": ARCH,

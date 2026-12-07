@@ -91,5 +91,62 @@ class NumpyForward(unittest.TestCase):
         self.assertEqual(m.generate("the cat", n=30, kv_cache=True), m.generate("the cat", n=30, kv_cache=False))
 
 
+class Rotary(unittest.TestCase):
+    def setUp(self):
+        torch.manual_seed(0)
+        self.bpe = BpeTokenizer.train("the cat sat on the mat " * 30, vocab_size=300)
+        self.cfg = {"vocab": self.bpe.vocab_size, "ctx": 16, "dim": 32, "heads": 4, "layers": 2, "pos": "rope"}
+        self.model = Gpt(GptConfig(**self.cfg, dropout=0.0)).eval()
+        self.w = {k: v.numpy() for k, v in self.model.state_dict().items()}
+        self.m = NpGpt(self.w, self.cfg, self.bpe.to_dict())
+        self.idx = np.random.default_rng(3).integers(0, self.cfg["vocab"], (2, 16))
+
+    def test_no_position_table(self):
+        self.assertNotIn("wpe.weight", self.w)
+        self.assertNotIn("wpe.weight", Gpt(GptConfig(vocab=10, pos="rope")).state_dict())
+        with self.assertRaises(ValueError):
+            Gpt(GptConfig(vocab=10, pos="sinusoid"))
+
+    def test_numpy_matches_torch_through_the_files(self):
+        with torch.no_grad():
+            ref = self.model(torch.from_numpy(self.idx))[0].numpy()
+        np.testing.assert_allclose(self.m.forward(self.idx), ref, atol=1e-4)
+        d = Path(tempfile.mkdtemp())
+        tok = json.dumps(self.bpe.to_dict())
+        write_safetensors(d / "m.safetensors", self.w, {"cfg": json.dumps(self.cfg), "tokenizer": tok})
+        write_gguf(d / "m.gguf", self.w, {**{f"llmlab-gpt.{k}": v for k, v in self.cfg.items()}, "tokenizer.llmlab.json": tok})
+        for f in ("m.safetensors", "m.gguf"):
+            loaded = NpGpt.load(d / f)
+            self.assertEqual(loaded.cfg["pos"], "rope")
+            np.testing.assert_allclose(loaded.forward(self.idx), ref, atol=1e-4)
+
+    def test_only_the_gap_matters(self):
+        # every token moved 1000 places along: same logits, because q.k depends on m - n only
+        np.testing.assert_allclose(self.m.forward(self.idx, [], pos=1000), self.m.forward(self.idx), atol=1e-4)
+
+    def test_cache_matches_full_pass_and_slides_past_the_window(self):
+        idx = self.idx[:1]
+        full = self.m.forward(idx)
+        cache: list = []
+        parts = [self.m.forward(idx[:, :5], cache)] + [self.m.forward(idx[:, t : t + 1], cache) for t in range(5, 16)]
+        np.testing.assert_allclose(np.concatenate(parts, axis=1), full, atol=1e-5)
+        self.m.slide(cache, 15)  # drop the oldest token; the rest keep their turned keys
+        self.assertEqual(cache[0][0].shape[2], 15)
+        nxt = self.m.forward(idx[:, :1], cache, pos=16)
+        self.assertEqual(nxt.shape, (1, 1, self.cfg["vocab"]))
+        # layer 1 alone: a slid cache equals a fresh re-read of the last 15 tokens plus the new one
+        one = NpGpt(self.w, {**self.cfg, "layers": 1}, self.bpe.to_dict())
+        c1: list = []
+        one.forward(idx, c1)
+        one.slide(c1, 15)
+        fresh = one.forward(np.concatenate([idx[:, 1:], idx[:, :1]], axis=1))[:, -1]
+        np.testing.assert_allclose(one.forward(idx[:, :1], c1, pos=16)[:, -1], fresh, atol=1e-4)
+
+    def test_generate(self):
+        short = self.m.generate("the cat", n=8, kv_cache=True)
+        self.assertEqual(short, self.m.generate("the cat", n=8, kv_cache=False))  # inside the window: identical
+        self.assertTrue(self.m.generate("the cat", n=40, kv_cache=True).startswith("the cat"))  # runs past it
+
+
 if __name__ == "__main__":
     unittest.main()

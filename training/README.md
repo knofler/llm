@@ -115,6 +115,38 @@ Both paths give the same text for the same seed, and a test checks this. For 240
 
 Positions are learned (`wpe`), so once the 256-token window is full, every token's position shifts and the window has to be re-read. From then on, each step is a full pass. That's why a 600-token run gains much less: 33 against 26 tokens/s. Models with rotary positions don't have this limit.
 
+### Rotary positions (RoPE): `--pos rope`
+
+`--pos rope` drops the learned position table (`wpe`). Instead, each query and key is rotated by an angle that grows with its position: pair `i` of a head turns by `position × 10000^(-2i/D)`, using the rotate-half layout. The dot product of a rotated query and key then depends only on how far apart the two tokens are, not on where they sit. So a key stored in the cache never goes stale.
+
+```bash
+uv run python gpt_train.py --pos rope        # → runs/torch-gpt-rope/
+uv run python export.py runs/torch-gpt-rope/best.pt
+uv run python npgpt.py runs/torch-gpt-rope/model-q8_0.gguf --prompt "JULIET:" --n 600
+```
+
+`pos` is saved in the checkpoint, the safetensors header and the GGUF metadata (`llmlab-gpt.pos`), so `npgpt.py` picks the right path on its own. Old files without it load as `learned`.
+
+**Sliding cache.** Once the 256-token window is full, `npgpt.py` drops the oldest cached entry and feeds the next token at its true position. Inside the window this is exactly a full pass, and a test checks it. Past the window it isn't quite a fresh re-read: deeper layers' stored keys still carry a little of the tokens that were dropped. Layer 1 alone matches a fresh re-read exactly, and a test checks that too.
+
+Same settings, same data, 3000 steps on an M5 Pro (MPS), char tokenizer:
+
+| | learned `wpe` | rotary |
+|---|---|---|
+| params | 10,795,776 | 10,697,472 |
+| val loss at step 250 / 500 | 2.083 / 1.739 | 1.781 / 1.589 |
+| best val loss (step) | 1.4643 (2000) | **1.4602 (1500)** |
+| tokens/s, 240 tokens, cache on / off | 108.7 / 34.8 | 100.3 / 27.0 |
+| tokens/s, 600 tokens, cache on / off | 30.2 / 18.5 | **93.8** / 20.5 |
+| past-window loss/char, fresh re-read | 1.293 | 1.256 |
+| past-window loss/char, sliding cache | (not possible) | 1.256 |
+
+The numpy timings are for the f32 safetensors file on the CPU. The past-window rows score 768 val characters read beyond the 256 window.
+
+- Rotary learns much faster early on, and reaches a slightly better best 500 steps sooner. Both models overfit after their best step.
+- At 600 tokens the cache stays useful: 93.8 against 30.2 tokens/s, 3.1 times faster.
+- The sliding cache costs nothing measurable here: 1.2562 against 1.2563 for a fresh re-read of every window.
+
 The files also open with the official readers: `safetensors.numpy.load_file`, and llama.cpp's `gguf.GGUFReader` with `gguf.quants.dequantize`. Both decode them bit for bit. The GGUF architecture is a custom `llmlab-gpt`, so llama.cpp itself can read the file but can't run it. `npgpt.py` is the engine.
 
 ### Fine-tuning to follow a format (SFT): `sft.py`

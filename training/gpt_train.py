@@ -10,6 +10,7 @@ Same pipeline as apps/web/scripts/train.ts, about 400x bigger:
     uv run python gpt_train.py --steps 200       # quick check
     uv run python gpt_train.py --device cpu      # no GPU
     uv run python gpt_train.py --tokenizer bpe   # byte-level BPE (bpe.py), vocab 1024
+    uv run python gpt_train.py --pos rope        # rotary positions instead of learned slots
 
 Corpus: Tiny Shakespeare (public domain, ~1.1M chars), downloaded to
 data/shakespeare.txt on first run. Outputs go to runs/torch-gpt/ (gitignored):
@@ -63,6 +64,25 @@ class GptConfig:
     heads: int = 6
     layers: int = 6
     dropout: float = 0.2
+    pos: str = "learned"  # "learned": one trained vector per slot (wpe); "rope": rotate q and k by position
+
+
+def rope_angles(positions, head_dim: int, base: float = 10000.0):
+    """cos and sin for rotary positions, shape (T, head_dim // 2).
+
+    Each pair of numbers in a query or key is turned by an angle of
+    position * base^(-2i/head_dim): fast turns for the first pairs, slow for
+    the last. The dot product of a query at m with a key at n then depends
+    only on m - n, so a key never has to change once it is written."""
+    inv = base ** (-torch.arange(0, head_dim, 2, dtype=torch.float32, device=positions.device) / head_dim)
+    ang = positions.float()[:, None] * inv[None, :]
+    return ang.cos(), ang.sin()
+
+
+def rope(x, cos, sin):
+    """Rotate (B, H, T, D): the first half of each head pairs with the second half."""
+    a, b = x.chunk(2, dim=-1)
+    return torch.cat([a * cos - b * sin, a * sin + b * cos], dim=-1)
 
 
 class Attention(nn.Module):
@@ -73,10 +93,12 @@ class Attention(nn.Module):
         self.out = nn.Linear(c.dim, c.dim)
         self.drop = c.dropout
 
-    def forward(self, x):
+    def forward(self, x, angles=None):
         B, T, C = x.shape
         q, k, v = self.qkv(x).split(C, dim=2)
         q, k, v = (t.view(B, T, self.heads, C // self.heads).transpose(1, 2) for t in (q, k, v))
+        if angles is not None:
+            q, k = rope(q, *angles), rope(k, *angles)
         # causal mask: no position may look at the future
         y = F.scaled_dot_product_attention(q, k, v, is_causal=True, dropout_p=self.drop if self.training else 0.0)
         return self.out(y.transpose(1, 2).contiguous().view(B, T, C))
@@ -91,8 +113,8 @@ class Block(nn.Module):
         self.mlp = nn.Sequential(nn.Linear(c.dim, 4 * c.dim), nn.GELU(), nn.Linear(4 * c.dim, c.dim), nn.Dropout(c.dropout))
         self.drop = nn.Dropout(c.dropout)
 
-    def forward(self, x):
-        x = x + self.drop(self.attn(self.ln1(x)))
+    def forward(self, x, angles=None):
+        x = x + self.drop(self.attn(self.ln1(x), angles))
         return x + self.mlp(self.ln2(x))
 
 
@@ -101,7 +123,10 @@ class Gpt(nn.Module):
         super().__init__()
         self.cfg = c
         self.wte = nn.Embedding(c.vocab, c.dim)
-        self.wpe = nn.Embedding(c.ctx, c.dim)
+        if c.pos == "learned":
+            self.wpe = nn.Embedding(c.ctx, c.dim)
+        elif c.pos != "rope":
+            raise ValueError(f"pos must be learned or rope, not {c.pos!r}")
         self.drop = nn.Dropout(c.dropout)
         self.blocks = nn.ModuleList(Block(c) for _ in range(c.layers))
         self.lnf = nn.LayerNorm(c.dim)
@@ -119,9 +144,16 @@ class Gpt(nn.Module):
         B, T = idx.shape
         if T > self.cfg.ctx:
             raise ValueError(f"context {T} > {self.cfg.ctx}")
-        x = self.drop(self.wte(idx) + self.wpe(torch.arange(T, device=idx.device)))
+        pos = torch.arange(T, device=idx.device)
+        x = self.wte(idx)
+        angles = None
+        if self.cfg.pos == "learned":
+            x = x + self.wpe(pos)
+        else:
+            angles = rope_angles(pos, self.cfg.dim // self.cfg.heads)
+        x = self.drop(x)
         for b in self.blocks:
-            x = b(x)
+            x = b(x, angles)
         logits = self.head(self.lnf(x))
         loss = None if targets is None else F.cross_entropy(logits.view(-1, logits.size(-1)), targets.view(-1))
         return logits, loss
@@ -176,6 +208,7 @@ def main():
     ap.add_argument("--heads", type=int, default=6)
     ap.add_argument("--layers", type=int, default=6)
     ap.add_argument("--dropout", type=float, default=0.2)
+    ap.add_argument("--pos", choices=["learned", "rope"], default="learned", help="position scheme: learned slots or rotary")
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--warmup", type=int, default=100)
     ap.add_argument("--eval-every", type=int, default=250)
@@ -187,7 +220,8 @@ def main():
 
     torch.manual_seed(a.seed)
     device = pick_device(a.device)
-    out = Path(a.out or HERE / "runs" / ("torch-gpt" if a.tokenizer == "char" else f"torch-gpt-bpe{a.vocab_size}"))
+    name = "torch-gpt" if a.tokenizer == "char" else f"torch-gpt-bpe{a.vocab_size}"
+    out = Path(a.out or HERE / "runs" / (name if a.pos == "learned" else f"{name}-{a.pos}"))
     out.mkdir(parents=True, exist_ok=True)
 
     # 1. tokenizer, fitted on the training text only  2. dataset: 90/10 split by characters, then encoded
@@ -203,7 +237,7 @@ def main():
     per_char = lambda loss, k="val": loss / chars_per_token[k]
 
     # 3. model
-    cfg = GptConfig(vocab=tok.vocab_size, ctx=a.ctx, dim=a.dim, heads=a.heads, layers=a.layers, dropout=a.dropout)
+    cfg = GptConfig(vocab=tok.vocab_size, ctx=a.ctx, dim=a.dim, heads=a.heads, layers=a.layers, dropout=a.dropout, pos=a.pos)
     model = Gpt(cfg).to(device)
     params = sum(p.numel() for p in model.parameters())
     decay = [p for p in model.parameters() if p.dim() >= 2]
