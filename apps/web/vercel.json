@@ -7,5 +7,6 @@
       "test": false,
       "codeclot": false
     }
-  }
+  },
+  "ignoreCommand": "[ \"$VERCEL_GIT_COMMIT_REF\" != main ] && exit 0; git rev-parse HEAD^ >/dev/null 2>&1 || exit 1; git diff --quiet HEAD^ HEAD -- ':!AI' ':!docs' ':!state' ':!logs' ':!.claude' ':!.github' ':!*.md' || exit 1; echo skip-build:ai-docs-only"
 }
