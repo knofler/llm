@@ -180,6 +180,45 @@ uv run python sft.py --lr 3e-4 --mix 0       # the slower, more forgetful settin
 uv run python -m unittest -v test_sft
 ```
 
+### Preference tuning (DPO): `dpo.py`
+
+SFT shows the model good answers. Direct Preference Optimization (DPO) shows it pairs: for the same question, a **chosen** answer that uses the word and a **rejected** one that doesn't. `dpo.py` starts from the SFT `best.pt` and keeps a frozen copy of it as the **reference**. For each answer, it sums the log-probability of the answer characters plus the closing newline, using the same mask as SFT.
+
+```
+reward  r = beta · (log p_model(answer) − log p_ref(answer))      beta = 0.1
+loss      = −log σ(r_chosen − r_rejected)                          reward margin = r_chosen − r_rejected
+```
+
+At step 0 the model is the reference, so every reward is 0 and the loss is ln 2 = 0.693. No reward model and no RL loop are needed: the pairs and the frozen reference are the whole method. Dropout is 0, so the two models give the same log-probability for the same text.
+
+**Grading.** The SFT "follows" check only asked whether the word appears. DPO found a cheap way to pass it. So `grade()` also reports **clean**: one line, 15–90 characters, it stops, and the word appears *exactly once* as a whole word. Checkpoints are picked by clean rate on 100 dev questions, not by loss.
+
+**What went wrong first.** Every run below has 400–600 steps, batch 32, and the same 200 held-out questions.
+
+| pairs | lr | uses word | says it twice | clean | plain loss | pref acc / margin |
+|---|---|---|---|---|---|---|
+| SFT model (no DPO) | – | 52% | 14% | 38% | 1.491 | – |
+| corpus lines vs random lines | 2e-5 | 91% | **88%** | – | 1.602 | 85% / +1.44 |
+| same, half the rejects "stuffed" with extra copies | 2e-5 | 84% (dev) | – | 20% (dev) | 1.649 | 82% / +2.30 |
+| answers sampled from the SFT model | 2e-5 | 87–91% (dev) | – | 9–13% (dev) | 1.669 | 67% / +0.75 |
+| sampled, "missing" and "repeats" cut to equal counts | 1e-5 | 2–6% (dev) | – | 2–6% (dev) | 1.504 | 61% / +0.20 |
+| **sampled, all failures kept (final)** | **1e-5** | **64%** | 27% | 36% | 1.495 | 67% / +0.13 |
+
+- **Reward hacking.** With corpus pairs, the preference metrics looked great: 85% accuracy and a +1.44 margin. But 88% of answers said the word two or more times. The only gap between chosen and rejected was "has the word", so the model learned that more of the word is better and chanted it. "Stuffed" negatives (the chosen line with extra copies added) didn't fix it. The pairs were still off-policy, so the model learned to tell apart sentences it would never write.
+- **On-policy pairs.** `--pairs sampled` asks the SFT model each training question 4 times, at temperature 0.8, and judges each answer. Chosen is a clean answer, or the real corpus line when no answer was clean. Rejected is an answer the model really gave that failed. This is the default.
+- **Overfitting.** On only ~4k pairs at lr 2e-5, train loss fell to 0.05 while held-out loss climbed back toward ln 2. lr 1e-5 for 400 steps stops before that point.
+- **Balancing made it worse.** Most failures are "missing" (59%) rather than "repeats" (10%). Cutting the two kinds to equal counts sounded like a fix, but dev clean collapsed. It's left behind `--balance` as a negative result.
+
+**Final run** (sampled pairs, lr 1e-5, 400 steps, best step 300, about 7 min of sampling plus 3.5 min of tuning on an M5 Pro): train DPO loss 0.693 → 0.559 and held-out 0.693 → 0.642. Held-out preference accuracy is 67%, with reward margin +0.13 (chosen −0.10, rejected −0.23). The plain-text loss barely moved (1.491 → 1.495).
+
+The honest reading: DPO raised how often the model uses the word from 52% to 64%. But much of that gain went into saying it twice (14% → 27%), so clean answers stayed flat (38% → 36%; an earlier run of the same recipe hit 42%, and 200 questions is a noisy sample). A preference signal of "has the word" vs "doesn't" is exactly as precise as the pairs that carry it. To get clean answers, the pairs have to prefer *once* over *twice* without teaching the model to avoid the word.
+
+```bash
+uv run python dpo.py                       # runs/torch-gpt-sft/best.pt → runs/torch-gpt-dpo/ (best.pt, summary.json)
+uv run python dpo.py --pairs corpus        # the reward-hacking version, for comparison
+uv run python -m unittest -v test_dpo
+```
+
 Keep `data/`, `runs/`, `adapters/`, `fused/` and `*.pt` out of git. They're ignored. Exported files live in `runs/`.
 
 ## Notes
