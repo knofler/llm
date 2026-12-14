@@ -7,7 +7,12 @@ import unittest
 import torch
 
 from bpe import tokenizer_from_dict
-from dpo import answer_logps, dpo_loss, encode_batch, judge, preference_pairs, stuffed
+import json
+import re
+import tempfile
+from pathlib import Path
+
+from dpo import answer_logps, dpo_loss, encode_batch, judge, preference_pairs, sampled_pairs, stuffed
 from gpt_train import Gpt, GptConfig
 from sft import SHOT, question
 
@@ -26,6 +31,41 @@ class Pairs(unittest.TestCase):
         s = stuffed(LINES[0], "crown", torch.Generator().manual_seed(3))
         self.assertGreaterEqual(s.lower().count("crown"), 2)
         self.assertEqual(s.replace("crown ", "").replace(" crown", "").replace("crown", ""), LINES[0].replace("crown ", ""))
+
+
+class OncePairs(unittest.TestCase):
+    """Round 2: chosen is always the model's own clean answer, rejected its own repeat."""
+
+    ANSWERS = {
+        "crown": [["The crown is mine and the crown is thine.", True], ["Upon his head, the golden crown of France.", True]],
+        "sword": [["A sword, a sword, my kingdom for a sword!", True], ["Away with thee and hence to Padua now.", True]],
+        "night": [["Good night, sweet prince, and flights of angels.", True], ["We sing at dawn, and all the birds go home.", True]],
+    }
+
+    def pairs(self, **kw):
+        with tempfile.TemporaryDirectory() as d:
+            cache = Path(d) / "c.json"
+            words = [("crown", "x"), ("sword", "x"), ("night", "x")]
+            cache.write_text(json.dumps({"key": {"model": "m", "words": ["crown", "sword", "night"], "k": 2}, "answers": self.ANSWERS}))
+            return sampled_pairs(None, words, None, None, k=2, cache=cache, tag="m", once=True, **kw)
+
+    def test_once_vs_twice_only_where_model_was_clean(self):
+        out, kinds = self.pairs()
+        self.assertEqual(out, [("crown", "Upon his head, the golden crown of France.", "The crown is mine and the crown is thine.")])
+        self.assertEqual(kinds["repeats"], 2)  # "sword" repeats too, but no clean answer to prefer: skipped
+
+    def test_keep_missing_adds_clean_vs_missing(self):
+        out, _ = self.pairs(keep_missing=1.0)
+        self.assertIn(("night", "Good night, sweet prince, and flights of angels.", "We sing at dawn, and all the birds go home."), out)
+        self.assertEqual(len(out), 2)
+
+    def test_stuffed_twice_is_chosen_plus_one_copy(self):
+        out, _ = self.pairs(twice="stuffed", gen=torch.Generator().manual_seed(0))
+        for word, chosen, rejected in out:
+            self.assertEqual(len(re.findall(rf"\b{word}\b", rejected)), 2)
+            self.assertEqual(rejected.split(" "), [w for w in rejected.split(" ")])
+            self.assertEqual(sorted(rejected.split(" ")), sorted(chosen.split(" ") + [word]))
+        self.assertEqual({w for w, _, _ in out}, {"crown", "night"})
 
 
 class Judge(unittest.TestCase):

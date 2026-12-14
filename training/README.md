@@ -213,6 +213,36 @@ At step 0 the model is the reference, so every reward is 0 and the loss is ln 2 
 
 The honest reading: DPO raised how often the model uses the word from 52% to 64%. But much of that gain went into saying it twice (14% → 27%), so clean answers stayed flat (38% → 36%; an earlier run of the same recipe hit 42%, and 200 questions is a noisy sample). A preference signal of "has the word" vs "doesn't" is exactly as precise as the pairs that carry it. To get clean answers, the pairs have to prefer *once* over *twice* without teaching the model to avoid the word.
 
+#### Round 2: "once" vs "twice" (`--pairs once`)
+
+Round 2 starts from the round-1 model (`runs/torch-gpt-dpo/best.pt`) and samples it 8 times on 3,250 questions (about 15 min, cached in `runs/`). In those samples, 38% of answers were clean, 37% missed the word, and 25% said it twice. `--pairs once` only builds a pair where the model *did* give a clean answer, so chosen is always the model's own clean line. Rejected is one of these:
+
+- its own "says it twice" answer (the default, `--twice sampled`), or
+- its clean answer with **one extra copy** of the word pushed in (`--twice stuffed`). Then the first copy appears in both answers and cancels in the log-ratio, so the only thing left to learn is "don't say it again".
+
+`--keep-missing 0.5` also keeps clean-vs-missing pairs, up to half as many as the repeat pairs. `--nll 1.0` adds the chosen answer's per-char NLL to the loss (the RPO trick), so DPO can't win just by making the word itself unlikely.
+
+| run | flags | pairs (train / held) | dev clean (base 46%) | clean | says it twice | uses word | plain loss |
+|---|---|---|---|---|---|---|---|
+| round 1 (start) | – | – | – | 36% | 27% | 64% | 1.495 |
+| a | `--pairs once` | 2,437 / 213 | 0–3% | – | – | – | 1.542 |
+| b | + `--keep-missing 0.5` | 3,655 / 319 | 7–13% | – | – | – | – |
+| c | a + `--nll 1.0` | 2,437 / 213 | 17–33% | – | – | – | – |
+| **d** | **b + `--nll 1.0`** | **3,655 / 319** | **49% (step 100)** | **34%** | **12%** | **47%** | **1.501** |
+| e | d + `--twice stuffed` | 4,599 / 415 | 28–38% | 36%* | 32%* | 68%* | 1.584* |
+| f | b + `--twice stuffed` | 4,599 / 415 | 33–40% | 40%* | 22%* | 62%* | 1.607* |
+
+\* last step (400), not dev-picked. Runs a, b, c, e and f never beat the base on dev, so their dev-picked "best" is step 0 itself. The last-step line is printed so you can see where a run was heading.
+
+- **Why once-vs-twice alone collapsed (runs a, b).** The word appears in both answers, but twice in the rejected one. The cheapest way to widen the margin is to make the word less likely *everywhere*, and that also kills the chosen answer. Held-out accuracy looked great (81%, margin +0.81) while dev clean fell to 0–3%. It's reward hacking in the other direction: round 1 chanted the word, run a dropped it.
+- **RPO helps; stuffed rejects sharpen the signal but don't lift clean.** The NLL term stopped the collapse (c, d). Stuffed rejects learned the contrast cleanly (84–87% held-out accuracy, margin +1.3 to +1.9), but clean rate stayed within noise of round 1, and the plain-text loss rose to about 1.6.
+- **Result:** run d (copied to `runs/torch-gpt-dpo2/`) cut "says it twice" from 27% to 12%, but it also used the word less (64% → 47%), so clean stayed flat (36% → 34%). Repeats went down; clean did not go up. On 200 questions one standard error is about ±3.4 points, so no round-2 run clearly beats round 1 on clean answers. The likely ceiling is the model: a 10.8M char-level model writes a clean line with a given word about 4 times in 10, and preference tuning reshuffles *which* failure it makes more than it raises that rate.
+
+```bash
+uv run python dpo.py runs/torch-gpt-dpo/best.pt --pairs once --k 8 --keep-missing 0.5 --nll 1.0 --out runs/torch-gpt-dpo2   # run d
+uv run python dpo.py runs/torch-gpt-dpo/best.pt --pairs once --k 8 --twice stuffed --keep-missing 0.5 --out runs/dpo2-f        # run f
+```
+
 ```bash
 uv run python dpo.py                       # runs/torch-gpt-sft/best.pt → runs/torch-gpt-dpo/ (best.pt, summary.json)
 uv run python dpo.py --pairs corpus        # the reward-hacking version, for comparison
