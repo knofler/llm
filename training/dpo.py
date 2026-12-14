@@ -59,10 +59,10 @@ def verse_lines(text: str) -> list[str]:
     return out
 
 
-def stuffed(line: str, word: str, gen: torch.Generator) -> str:
-    """The same line with 1–3 extra copies of the word pushed in between its words."""
+def stuffed(line: str, word: str, gen: torch.Generator, copies: int | None = None) -> str:
+    """The same line with extra copies of the word (1–3, or exactly `copies`) pushed in between its words."""
     parts = line.split(" ")
-    for _ in range(1 + int(torch.randint(3, (1,), generator=gen))):
+    for _ in range(copies or 1 + int(torch.randint(3, (1,), generator=gen))):
         parts.insert(int(torch.randint(len(parts) + 1, (1,), generator=gen)), word)
     return " ".join(parts)
 
@@ -133,14 +133,22 @@ def sample_answers(model, words, tok, device, k=4, temperature=0.8, max_new=95, 
     return out
 
 
-def sampled_pairs(model, pairs, tok, device, k=4, cache: Path | None = None, gen=None, tag: str = "", balance=False):
+def sampled_pairs(model, pairs, tok, device, k=4, cache: Path | None = None, gen=None, tag: str = "", balance=False, once=False, keep_missing=0.0, twice="sampled"):
     """On-policy pairs: sample the SFT model k times per question and judge each answer.
 
     chosen is a clean answer (or the corpus line, when the model never answered
     cleanly). Rejected is an answer the model really gave that failed: either it
     left the word out, or it said it more than once. With balance=True the two
     kinds are cut to equal numbers; in practice that made things worse (dev clean
-    fell to 2-6%), so by default every failure is kept."""
+    fell to 2-6%), so by default every failure is kept.
+
+    once=True is round 2 ("once vs twice"): chosen must be a clean answer the
+    model itself sampled (never the corpus line), rejected is its own answer
+    that says the word more than once. keep_missing adds clean-vs-missing pairs,
+    as a share of the once-vs-twice count, so the model is not pushed to drop
+    the word altogether. twice="stuffed" makes the rejected answer the chosen one
+    with exactly one more copy of the word: the first copy then cancels out in
+    the log-ratio, and the only signal left is "don't say it again"."""
     first = {}
     for word, line in pairs:  # one question per word: the same word twice would share samples
         first.setdefault(word, line)
@@ -159,9 +167,23 @@ def sampled_pairs(model, pairs, tok, device, k=4, cache: Path | None = None, gen
             v = judge(word, ans, stopped)
             kinds[v] += 1
             by.setdefault(v, ans)
+        if once:
+            if "clean" in by:
+                if "missing" in by:
+                    by_fail["missing"].append((word, by["clean"], by["missing"]))
+                if twice == "stuffed":
+                    by_fail["repeats"].append((word, by["clean"], stuffed(by["clean"], word, gen, copies=1)))
+                elif "repeats" in by:
+                    by_fail["repeats"].append((word, by["clean"], by["repeats"]))
+            continue
         for fail in by_fail:
             if fail in by:
                 by_fail[fail].append((word, by.get("clean", line), by[fail]))
+    if once:
+        miss = by_fail["missing"]
+        keep = min(len(miss), round(keep_missing * len(by_fail["repeats"])))
+        miss = [miss[i] for i in torch.randperm(len(miss), generator=gen)[:keep]] if gen is not None else miss[:keep]
+        return by_fail["repeats"] + miss, kinds
     if not balance:
         return by_fail["missing"] + by_fail["repeats"], kinds
     n = min(len(v) for v in by_fail.values())
@@ -272,7 +294,10 @@ def main():
     ap.add_argument("--lr", type=float, default=1e-5)
     ap.add_argument("--warmup", type=int, default=30)
     ap.add_argument("--beta", type=float, default=0.1)
-    ap.add_argument("--pairs", choices=["sampled", "corpus"], default="sampled", help="sampled: answers drawn from the SFT model itself; corpus: real lines only (reward-hacks)")
+    ap.add_argument("--pairs", choices=["sampled", "once", "corpus"], default="sampled", help="sampled: the model's own answers, clean vs failed; once: round 2, its own clean answer vs its own repeat; corpus: real lines only (reward-hacks)")
+    ap.add_argument("--nll", type=float, default=0.0, help="weight of an NLL term on the chosen answers (RPO); stops DPO lowering both answers at once")
+    ap.add_argument("--twice", choices=["sampled", "stuffed"], default="sampled", help="--pairs once: rejected is the model's own repeat, or its clean answer with one more copy of the word")
+    ap.add_argument("--keep-missing", type=float, default=0.0, help="--pairs once: clean-vs-missing pairs to add, as a share of the once-vs-twice pairs")
     ap.add_argument("--questions", type=int, default=8000, help="training questions (deduped to one per word) to sample answers for (--pairs sampled)")
     ap.add_argument("--balance", action="store_true", help="cut missing/repeats pairs to equal numbers (made it worse)")
     ap.add_argument("--k", type=int, default=4, help="answers sampled per question")
@@ -316,10 +341,12 @@ def main():
         val_pref = preference_pairs(held, verse_lines(text[cut:]), gen, a.stuff)
     else:
         t0 = time.time()
-        train_pref, sampled_kinds = sampled_pairs(model, train_pairs[: a.questions], tok, device, a.k, HERE / "runs" / "dpo-samples-train.json", gen, f"{a.checkpoint}@{saved['step']}", a.balance)
-        val_pref, _ = sampled_pairs(model, held, tok, device, a.k, HERE / "runs" / "dpo-samples-held.json", gen, f"{a.checkpoint}@{saved['step']}", a.balance)
+        tag, once = f"{a.checkpoint}@{saved['step']}", a.pairs == "once"
+        cache = lambda split: HERE / "runs" / f"dpo-samples-{Path(a.checkpoint).parent.name}-k{a.k}-{split}.json"
+        train_pref, sampled_kinds = sampled_pairs(model, train_pairs[: a.questions], tok, device, a.k, cache("train"), gen, tag, a.balance, once, a.keep_missing, a.twice)
+        val_pref, _ = sampled_pairs(model, held, tok, device, a.k, cache("held"), gen, tag, a.balance, once, a.keep_missing, a.twice)
         total = sum(sampled_kinds.values())
-        print(f"sampled {total:,} SFT answers to {total // a.k:,} questions in {time.time() - t0:.0f}s: " + ", ".join(f"{k} {v / total:.0%}" for k, v in sampled_kinds.items()))
+        print(f"sampled {total:,} base-model answers to {total // a.k:,} questions in {time.time() - t0:.0f}s: " + ", ".join(f"{k} {v / total:.0%}" for k, v in sampled_kinds.items()))
 
     print(f"device {device} · base {Path(a.checkpoint).relative_to(HERE) if Path(a.checkpoint).is_relative_to(HERE) else a.checkpoint} step {saved['step']} · beta {a.beta} · lr {a.lr}")
     print(f"preference pairs: train {len(train_pref):,} · held-out {len(val_pref):,}")
@@ -333,7 +360,7 @@ def main():
     # Pick the checkpoint by clean answers (follows the format AND says the word
     # exactly once), not by follow rate: follow rate alone rewards chanting the word.
     base_dev = grade(model, dev, tok, device)[0]["clean"]
-    print(f"sft    clean {base['grade']['clean']:.0%} · follows {base['grade']['follows']:.0%} (uses word {base['grade']['usesWord']:.0%}, says it twice {base['grade']['repeatsWord']:.0%}, stops {base['grade']['stops']:.0%}) · plain {base['plainLoss']:.3f}/char · margin 0 (model = reference)  ({time.time() - t0:.0f}s)")
+    print(f"base   clean {base['grade']['clean']:.0%} · follows {base['grade']['follows']:.0%} (uses word {base['grade']['usesWord']:.0%}, says it twice {base['grade']['repeatsWord']:.0%}, stops {base['grade']['stops']:.0%}) · plain {base['plainLoss']:.3f}/char · margin 0 (model = reference) · dev clean {base_dev:.0%}  ({time.time() - t0:.0f}s)")
 
     decay = [p for p in model.parameters() if p.dim() >= 2]
     no_decay = [p for p in model.parameters() if p.dim() < 2]
@@ -352,7 +379,11 @@ def main():
         x, y, m = encode_batch(chunk, tok, device)
         with torch.no_grad():
             ref_lp = answer_logps(ref, x, y, m)
-        loss, margin, _, _ = dpo_loss(answer_logps(model, x, y, m), ref_lp, a.beta)
+        pol_lp = answer_logps(model, x, y, m)
+        loss, margin, _, _ = dpo_loss(pol_lp, ref_lp, a.beta)
+        if a.nll:  # RPO: also keep the chosen answers likely (per char), so DPO can't win by making the word itself unlikely
+            n = len(chunk)
+            loss = loss + a.nll * (-(pol_lp[:n] / m[:n].sum(-1)).mean())
         opt.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -372,6 +403,13 @@ def main():
                           "heldOut": {k: round(v, 4) for k, v in pref.items()}, "plainLoss": round(pl, 4), "devClean": df, "devFollow": dg["follows"]})
             print(f"step {step:4d}  train loss {evals[-1]['trainLoss']:.3f} margin {evals[-1]['trainMargin']:+.2f}  held-out loss {pref['loss']:.3f} margin {pref['margin']:+.2f} acc {pref['accuracy']:.0%}  plain {pl:.3f}  dev clean {df:.0%} follows {dg['follows']:.0%}{'  *best' if is_best else ''}  ({time.time() - t0:.0f}s)", flush=True)
     seconds = time.time() - t0
+    # The last step too, not just the dev-picked one: dev is only 100 questions,
+    # so this shows where the run was actually heading.
+    model.eval()
+    last = {"step": a.steps, "plainLoss": plain_loss(model, plain_val, cfg.ctx, device)}
+    last["grade"] = grade(model, ask, tok, device)[0]
+    g = last["grade"]
+    print(f"last   clean {g['clean']:.0%} · follows {g['follows']:.0%} (uses word {g['usesWord']:.0%}, says it twice {g['repeatsWord']:.0%}) · plain {last['plainLoss']:.3f}/char  (step {a.steps})")
 
     back = torch.load(best_file, map_location="cpu")
     tuned_model = Gpt(GptConfig(**{**back["cfg"], "dropout": 0.0})).to(device)
@@ -380,12 +418,12 @@ def main():
     tuned["grade"], tuned["answers"] = grade(tuned_model, ask, tok, device)
     print(f"dpo    clean {tuned['grade']['clean']:.0%} · follows {tuned['grade']['follows']:.0%} (uses word {tuned['grade']['usesWord']:.0%}, says it twice {tuned['grade']['repeatsWord']:.0%}, stops {tuned['grade']['stops']:.0%}) · plain {tuned['plainLoss']:.3f}/char · held-out pref acc {tuned['pref']['accuracy']:.0%} margin {tuned['pref']['margin']:+.2f}  (best step {back['step']})")
     for b, t in zip(base["answers"], tuned["answers"]):
-        print(f'  "{t["word"]}"\n    sft: {"✓" if b["ok"] else "✗"} {b["answer"]}\n    dpo: {"✓" if t["ok"] else "✗"} {t["answer"]}')
+        print(f'  "{t["word"]}"\n    base : {"✓" if b["ok"] else "✗"} {b["answer"]}\n    tuned: {"✓" if t["ok"] else "✗"} {t["answer"]}')
 
     rnd = lambda d: {k: (rnd(v) if isinstance(v, dict) else round(v, 4) if isinstance(v, float) else v) for k, v in d.items()}
-    report = {"base": {"checkpoint": str(Path(a.checkpoint).resolve().relative_to(HERE)), "step": saved["step"], **rnd(base)}, "tuned": rnd(tuned),
+    report = {"base": {"checkpoint": str(Path(a.checkpoint).resolve().relative_to(HERE)), "step": saved["step"], **rnd(base)}, "tuned": rnd(tuned), "last": rnd(last), "baseDevClean": base_dev,
               "pairs": {"train": len(train_pref), "heldOut": len(val_pref), "asked": len(ask)},
-              "pairsFrom": a.pairs, "balance": a.balance, "sampledKinds": sampled_kinds, "k": a.k, "steps": a.steps, "batch": a.batch, "lr": a.lr, "beta": a.beta, "stuff": a.stuff, "seconds": round(seconds, 1), "device": device, "evals": evals}
+              "pairsFrom": a.pairs, "balance": a.balance, "keepMissing": a.keep_missing, "nll": a.nll, "twice": a.twice, "sampledKinds": sampled_kinds, "k": a.k, "steps": a.steps, "batch": a.batch, "lr": a.lr, "beta": a.beta, "stuff": a.stuff, "seconds": round(seconds, 1), "device": device, "evals": evals}
     (out / "summary.json").write_text(json.dumps(report, indent=1) + "\n")
     print(f"{seconds:.0f}s of tuning · summary → {out / 'summary.json'}")
 
