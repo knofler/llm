@@ -36,3 +36,37 @@ for (const track of ["adults", "kids"] as const) {
     await pinned(page);
   });
 }
+
+// On a 390-wide phone the bar used to squeeze its buttons until their labels
+// wrapped ("Give it a brain" over three lines) and the bar spilled sideways.
+// Now each control keeps one line and the nav wraps to its own row instead.
+for (const size of [
+  { width: 390, height: 844 },
+  { width: 844, height: 390 },
+]) {
+  test(`top bar at ${size.width}x${size.height}: one-line controls, nothing spills sideways`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await fresh(page, "adults");
+    await page.goto("/");
+    const bar = page.getByTestId("top-bar");
+    await expect(bar).toBeVisible();
+
+    const wide = await bar.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth, page: document.documentElement.scrollWidth }));
+    expect(wide.scroll).toBeLessThanOrEqual(wide.client);
+    expect(wide.page).toBeLessThanOrEqual(size.width);
+
+    const controls = bar.locator("nav a, nav button");
+    const n = await controls.count();
+    expect(n).toBeGreaterThan(2);
+    for (let i = 0; i < n; i++) {
+      const c = controls.nth(i);
+      if (!(await c.isVisible())) continue;
+      const box = (await c.boundingBox())!;
+      // One line of 12–15px text plus padding is under 36px; two lines is not.
+      expect(box.height, `${await c.innerText()} wraps`).toBeLessThan(36);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(size.width + 0.5);
+    }
+    await page.screenshot({ path: `${process.env.SHOTS ?? "test-results"}/top-bar-${size.width}x${size.height}.png` });
+  });
+}
