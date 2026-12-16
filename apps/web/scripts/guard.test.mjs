@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -90,4 +90,19 @@ test("an unreadable ladder fails loudly", () => {
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("layout and sitemap carry followed link-back and JSON-LD author/creator/publisher", () => {
+  const layout = readFileSync(join(app, "src", "app", "layout.tsx"), "utf8");
+  assert.match(layout, /Built by/);
+  assert.match(layout, /href="https:\/\/www\.rummanahmed\.com"/);
+  assert.match(layout, /href="https:\/\/bluegreyboxes\.com"/);
+  assert.doesNotMatch(layout, /nofollow/i);
+  assert.doesNotMatch(layout, /powerhouse/i);
+  assert.match(layout, /author:\s*authorPerson/);
+  assert.match(layout, /creator:\s*authorPerson/);
+  assert.match(layout, /robots:\s*\{\s*index:\s*true,\s*follow:\s*true\s*\}/);
+
+  const sitemap = readFileSync(join(app, "src", "app", "sitemap.ts"), "utf8");
+  assert.match(sitemap, /url:\s*SITE_URL/);
 });

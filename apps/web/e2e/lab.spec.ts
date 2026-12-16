@@ -18,7 +18,7 @@ test("lab: one word trains to ~0, a few words stop at a floor above 0", async ({
   await page.getByRole("link", { name: /Open the lab/ }).click();
   await expect(page).toHaveURL(/\/lab$/);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Watch a model learn");
-  await expect(page.getByTestId("lab-step")).toHaveText("Step 1 of 8");
+  await expect(page.getByTestId("lab-step")).toHaveText("Step 1 of 9");
   await expect(page.getByTestId("lab-means")).toContainText("Finish a run");
 
   // "cat" = c, a, t plus the word edge: 4 symbols, so a blank model scores ln 4.
@@ -33,7 +33,7 @@ test("lab: one word trains to ~0, a few words stop at a floor above 0", async ({
   await page.screenshot({ path: info.outputPath("step1.png"), fullPage: true });
 
   await page.getByRole("button", { name: "Next step →" }).click();
-  await expect(page.getByTestId("lab-step")).toHaveText("Step 2 of 8");
+  await expect(page.getByTestId("lab-step")).toHaveText("Step 2 of 9");
   await page.getByRole("button", { name: "Train", exact: true }).click();
   await page.getByRole("button", { name: "Jump to the end" }).click();
   await expect(page.getByTestId("lab-done")).toHaveText("120");
@@ -61,10 +61,32 @@ test("lab: further back lowers the floor, held-back words get their own line, re
   await expect(page.getByTestId("lab-means")).toContainText("overfitting");
 
   await page.getByRole("button", { name: /Read a real chart/ }).click();
-  await expect(page.getByTestId("lab-step")).toHaveText("Step 8 of 8");
+  await expect(page.getByTestId("lab-step")).toHaveText("Step 8 of 9");
   await expect(page.getByTestId("lab-read").locator("li")).toHaveCount(5);
   await expect(page.getByTestId("lab-best")).toBeVisible({ timeout: 15_000 });
   await noSideScroll(page);
+});
+
+test("lab: the tiny transformer shows its recorded run, trains live and shows a causal attention grid", async ({ page }, info) => {
+  await as(page, "adults");
+  await page.goto("/lab");
+  await page.getByRole("button", { name: /Train a tiny transformer/ }).click();
+  await expect(page.getByTestId("lab-step")).toHaveText("Step 9 of 9");
+  // The recorded Docker run: checking loss well below the ln(27) = 3.30 start.
+  expect(await num(page, "tf-best")).toBeLessThan(2);
+  await expect(page.getByTestId("tf-samples").locator("li")).toHaveCount(4);
+
+  await page.getByRole("button", { name: "Train it here" }).click();
+  await page.getByRole("button", { name: "Jump to the end" }).click();
+  await expect(page.getByTestId("tf-done")).toHaveText("300", { timeout: 30_000 });
+  expect(await num(page, "tf-val")).toBeLessThan(2.6);
+  await expect(page.getByTestId("tf-writes")).toContainText("the ");
+  const attn = page.getByTestId("tf-attn");
+  await expect(attn).toBeVisible();
+  // 16 letters: the 120 cells above the diagonal are the blocked future.
+  await expect(attn.locator("[data-future]")).toHaveCount((16 * 15) / 2);
+  await noSideScroll(page);
+  await page.screenshot({ path: info.outputPath("transformer.png"), fullPage: true });
 });
 
 test("kids: the lab points back to the grown-up track", async ({ page }) => {
@@ -72,7 +94,7 @@ test("kids: the lab points back to the grown-up track", async ({ page }) => {
   await page.goto("/lab");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("The lab is for grown-ups");
   await page.getByRole("button", { name: "Switch to the grown-up track" }).click();
-  await expect(page.getByTestId("lab-step")).toHaveText("Step 1 of 8");
+  await expect(page.getByTestId("lab-step")).toHaveText("Step 1 of 9");
 });
 
 test("every stage links to the next one, and stage 7 leads to the lab", async ({ page }) => {

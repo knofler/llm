@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint && node scripts/guard.mjs && node --test scripts/guard.test.mjs",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test scripts/gpt.test.ts",
+    "train": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/train.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

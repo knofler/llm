@@ -21,6 +21,13 @@ const SITE_TITLE = "llm · build a language model by hand";
 const SITE_DESCRIPTION =
   "Build the smallest working language model, one piece at a time. Plain words first, real names once you've earned them.";
 
+const authorPerson = {
+  "@type": "Person",
+  "@id": "https://www.rummanahmed.com/#person",
+  name: "Rumman Ahmed",
+  url: "https://www.rummanahmed.com",
+};
+
 const softwareJsonLd = {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
@@ -37,12 +44,8 @@ const softwareJsonLd = {
     url: "https://bluegreyboxes.com",
     sameAs: ["https://www.rummanahmed.com", "https://www.linkedin.com/in/rummanahmed/"],
   },
-  author: {
-    "@type": "Person",
-    "@id": "https://www.rummanahmed.com/#person",
-    name: "Rumman Ahmed",
-    url: "https://www.rummanahmed.com",
-  },
+  author: authorPerson,
+  creator: authorPerson,
 };
 
 export const metadata: Metadata = {
@@ -103,13 +106,13 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         </TrackProvider>
         <footer className="px-4 py-3 text-center font-mono text-[11px] text-a-cap/70">
           {VERSION_LABEL}
-          {" · "}
-          <a href="https://bluegreyboxes.com/" className="underline-offset-2 hover:underline">
-            Part of Blue Grey Boxes
+          {" · Built by "}
+          <a href="https://www.rummanahmed.com" className="underline-offset-2 hover:underline">
+            Rumman Ahmed
           </a>
           {" · "}
-          <a href="https://www.rummanahmed.com" rel="author" className="underline-offset-2 hover:underline">
-            Built by Rumman Ahmed, Solutions Architect
+          <a href="https://bluegreyboxes.com" className="underline-offset-2 hover:underline">
+            Blue Grey Boxes
           </a>
         </footer>
         <PwaRegister />

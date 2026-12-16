@@ -27,7 +27,7 @@ const PIECES = [
   [7, "weights, inference", "saving the trained numbers and using them to write"],
 ] as const;
 
-export function Recap() {
+export function Recap({ label }: { label: string }) {
   const [series, setSeries] = useState<Series | null>(null);
   const [start, setStart] = useState(0);
 
@@ -64,7 +64,7 @@ export function Recap() {
     <section aria-labelledby="lab-title" className="grid gap-5">
       <div className="grid gap-2">
         <div className="font-mono text-xs font-medium uppercase tracking-[0.1em] text-a-acc" data-testid="lab-step">
-          Step 8 of 8
+          {label}
         </div>
         <h2 id="lab-title" className="font-display text-[clamp(24px,3vw,32px)] font-semibold leading-tight tracking-[-0.02em]">
           Read a real training chart
