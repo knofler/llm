@@ -1,6 +1,6 @@
 # Stage notes
 
-Where each stage stands, updated from the work merged to `test`. Last updated 2026-12-05 (covers 2026-11-26 to 2026-12-04).
+Where each stage stands, updated from the work merged to `test`. Last updated 2026-12-25 (covers 2026-12-05 to 2026-12-16; earlier work is kept below).
 
 The engine rule still holds: everything in `crates/engine` is written by hand by the project owner. Stage status below separates the **lesson** (website, both tracks) from the **engine** (hand-written Rust).
 
@@ -16,9 +16,24 @@ The engine rule still holds: everything in `crates/engine` is written by hand by
 | 6 | Stack it, practise, let it write | live (v0.7.0, 2026-11-27) | not started |
 | 7 | Pack it into a file | live (v0.8.0, 2026-11-27) | not started |
 
-All seven lessons are published. The next engine work is stage 2: make `cargo test -- --ignored` pass for the bigram tally and sampler, by hand.
+All seven lessons are published. No engine commits landed in this period (`crates/engine` is untouched since the stage 2 scaffold). The next engine work is stage 2: make `cargo test -- --ignored` pass for the bigram tally and sampler, by hand.
 
-## This week's changes
+## This period's changes (2026-12-05 to 2026-12-16)
+
+### Local training sandbox (`training/`, outside the course)
+Still optional and git-ignored venv, nothing runs in CI. The sandbox now goes past pretraining: it fine-tunes the char model, then nudges it with preferences. Details are in `training/README.md`.
+- **KV cache in the numpy GPT (#50):** the prompt is read once and each step feeds one token. Sampling 240 tokens from the q8_0 char model runs 110 against 34 tokens/s with the same text out. Learned positions mean a full window must be re-read, so past the 256-token window it falls back to full passes. Test: incremental logits match a full pass to 1e-5.
+- **SFT stage (#51):** `sft.py` teaches the char model a "Q: a line with <word> / A: one line using it" format, with loss masked to the answer characters and 25% of each batch rehearsing plain text. On 200 held-out questions the model follows the format 0% to 52%. Answer loss 1.540 to 1.346 per character, plain val 1.470 to 1.491. The checkpoint is picked by follow rate on dev questions, not by loss (the lowest-loss step followed 35%, a later one 52%). About 4 min on MPS.
+- **Rotary positions and a sliding cache (#52):** `--pos rope` rotates q and k instead of learning position vectors. Best val 1.4602 against 1.4643 for learned positions, so a small gain at this size. Because rope has no learned position table, the cache can slide past the window by dropping the oldest entry. 600-token generation runs 93.8 against 30.2 tokens/s, and the sliding cache scores 1.2562 against 1.2563 for a fresh re-read.
+- **DPO on the SFT model (#53):** preference pairs sampled from the model itself, a frozen SFT reference, beta 0.1. Held-out DPO loss 0.693 to 0.642, preference accuracy 67%. Uses the target word 52% to 64%, but also says it twice 14% to 27%, and the clean-answer rate stayed flat (38% to 36%). Building pairs from corpus lines instead produced reward hacking: 88% repeats. Both results are written up in the README.
+- **DPO round 2 (#54):** pairs of a clean answer against the model's own repeat (or the clean line plus one stuffed copy of the word), with an optional chosen-answer NLL term (RPO). Repeats fall 27% to 12% and clean stays flat (36% to 34%, within noise). Once-vs-twice pairs on their own collapse word use. The README has a table of runs a to f. 31 tests pass across the sandbox.
+
+How this connects to the course: this is still the sandbox, not a stage. It is the material for a possible lesson on how a model gets from "predicts letters" to "follows a request", but no lesson exists and no new word is added to the word ladder.
+
+### Site
+- Top bar fix for phones (#55): on a 390px-wide screen the nav labels wrapped ("Give it a brain" over three lines) and the bar scrolled sideways. Controls are now single-line and the nav wraps to its own row. An e2e check at 390x844 and 844x390 asserts every control is one line, inside the viewport, with no sideways scroll. No copy, URL or colour changes.
+
+## Earlier changes (2026-11-26 to 2026-12-04)
 
 ### Training lab (`/lab`, adults)
 - An 8-step in-browser training lab: a tiny next-letter model trains live with hand-written backprop, and each step changes one thing (2026-11-30).
@@ -44,4 +59,5 @@ How this connects to the course: stage 6 ("let it write") and stage 7 ("pack it 
 ## Open items
 - Stage 2 engine: hand-write the tally and sampler.
 - Stages 3 to 7 engine modules: no scaffold yet.
-- Decide whether the training sandbox gets a lesson of its own or stays a lab appendix.
+- Decide whether the training sandbox gets a lesson of its own or stays a lab appendix. It now covers pretraining, export, KV cache, rope, SFT and DPO, so the case for a lesson is stronger.
+- DPO: the clean-answer rate has not moved in two rounds (38% to 34-36%). Next idea is to fix the pair construction, not the loss.
