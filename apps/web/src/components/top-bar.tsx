@@ -67,26 +67,26 @@ export function TopBar({ authEnabled = false, userLabel = null }: TopBarProps) {
         <small className={cn("text-xs font-normal", kids ? "font-kidbody text-k-soft" : "font-mono text-a-cap")}>by bluegreyboxes</small>
       </Link>
 
-      <nav className="flex items-center gap-4">
-        <Link href="/words" className={cn("text-sm underline-offset-4 hover:underline", kids ? "font-kid font-semibold text-k-soft" : "font-mono text-a-cap")}>
+      <nav className="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-2 sm:gap-x-4">
+        <Link href="/words" className={cn("whitespace-nowrap text-sm underline-offset-4 hover:underline", kids ? "font-kid font-semibold text-k-soft" : "font-mono text-a-cap")}>
           {kids ? "My words" : "Word book"}
         </Link>
         {!kids && (
-          <Link href="/lab" className="hidden font-mono text-sm text-a-cap underline-offset-4 hover:underline sm:inline">
+          <Link href="/lab" className="hidden whitespace-nowrap font-mono text-sm text-a-cap underline-offset-4 hover:underline sm:inline">
             Lab
           </Link>
         )}
-        <BrainButton serverBrain={serverBrain} />
+        <BrainButton serverBrain={serverBrain} className="shrink-0" />
         {authEnabled &&
           (userLabel ? (
-            <form action={signOutAccount} className="flex items-center gap-2">
+            <form action={signOutAccount} className="flex shrink-0 items-center gap-2">
               <span className={cn("hidden max-w-[140px] truncate text-xs sm:inline", kids ? "font-kidbody text-k-soft" : "font-mono text-a-cap")}>
                 {userLabel}
               </span>
               <button
                 type="submit"
                 className={cn(
-                  "cursor-pointer border px-3 py-1.5 text-xs leading-none transition-colors",
+                  "cursor-pointer whitespace-nowrap border px-3 py-1.5 text-xs leading-none transition-colors",
                   kids
                     ? "rounded-full border-k-ink bg-k-paper font-kid font-semibold text-k-ink hover:bg-k-page"
                     : "rounded-md border-a-rule bg-a-panel font-mono text-a-cap hover:text-a-ink",
@@ -96,11 +96,11 @@ export function TopBar({ authEnabled = false, userLabel = null }: TopBarProps) {
               </button>
             </form>
           ) : (
-            <form action={signInWithAuth0}>
+            <form action={signInWithAuth0} className="shrink-0">
               <button
                 type="submit"
                 className={cn(
-                  "cursor-pointer border px-3 py-1.5 text-xs leading-none transition-colors",
+                  "cursor-pointer whitespace-nowrap border px-3 py-1.5 text-xs leading-none transition-colors",
                   kids
                     ? "rounded-full border-k-ink bg-k-paper font-kid font-semibold text-k-ink hover:bg-k-page"
                     : "rounded-md border-a-rule bg-a-panel font-mono text-a-cap hover:text-a-ink",
@@ -113,7 +113,7 @@ export function TopBar({ authEnabled = false, userLabel = null }: TopBarProps) {
         <div
           role="group"
           aria-label="Choose a track"
-          className={cn("inline-flex p-[3px]", kids ? "rounded-full border-2 border-k-ink bg-k-page" : "rounded-lg border border-a-rule bg-a-panel")}
+          className={cn("inline-flex shrink-0 p-[3px]", kids ? "rounded-full border-2 border-k-ink bg-k-page" : "rounded-lg border border-a-rule bg-a-panel")}
         >
           {(["adults", "kids"] as Track[]).map((t) => (
             <button
@@ -122,7 +122,7 @@ export function TopBar({ authEnabled = false, userLabel = null }: TopBarProps) {
               aria-pressed={track === t}
               onClick={() => setTrack(t)}
               className={cn(
-                "cursor-pointer px-3.5 py-1.5 leading-none capitalize",
+                "cursor-pointer whitespace-nowrap px-3.5 py-1.5 leading-none capitalize",
                 kids ? "rounded-full font-kid text-[15px] text-k-soft aria-pressed:bg-k-tomato aria-pressed:text-k-page" : "rounded-md font-display text-[13px] font-medium text-a-cap aria-pressed:bg-a-acc aria-pressed:text-a-acc-ink",
               )}
             >

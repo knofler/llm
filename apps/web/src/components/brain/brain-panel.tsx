@@ -308,7 +308,7 @@ export function BrainButton({ serverBrain = false, className, onOpen }: { server
           onOpen?.();
         }}
         className={cn(
-          "flex cursor-pointer items-center gap-1.5 border px-3 py-1.5 text-xs font-semibold leading-none transition-colors",
+          "flex cursor-pointer items-center gap-1.5 whitespace-nowrap border px-3 py-1.5 text-xs font-semibold leading-none transition-colors",
           kids ? "rounded-full font-kid" : "rounded-md font-mono",
           on
             ? kids
@@ -319,7 +319,7 @@ export function BrainButton({ serverBrain = false, className, onOpen }: { server
               : "animate-pulse border-a-acc bg-a-acc text-a-acc-ink hover:animate-none",
         )}
       >
-        <BrainIcon aria-hidden className="size-3.5" />
+        <BrainIcon aria-hidden className="size-3.5 shrink-0" />
         {brain ? <span className="max-w-[9rem] truncate">Brain: {brain.model}</span> : serverBrain ? "Brain on" : "Give it a brain"}
       </button>
       {open && <BrainSheet brain={brain} onClose={close} />}
