@@ -15,4 +15,8 @@ fn round_trip() {
     let ids = book.encode(text);
     assert_eq!(ids.len(), text.chars().count());
     assert_eq!(book.decode(&ids), text);
+
+    // The book only numbers the letters it has seen: "hello world" uses 8
+    // different ones, so every number is below 8. Stage 2 relies on this.
+    assert!(ids.iter().all(|&id| id < 8), "numbers should run 0 to 7: {ids:?}");
 }

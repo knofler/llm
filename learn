@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# ./learn — the terminal tutor. Everything runs in Docker.
+#   ./learn          carry on where you stopped
+#   ./learn 2        go to stage 2
+#   ./learn status   show progress
+#   ./learn reset    forget progress (your code is not touched)
+set -euo pipefail
+cd "$(dirname "$0")"
+
+if ! docker info >/dev/null 2>&1; then
+  echo "Docker is not running. Start Docker Desktop, then run ./learn again."
+  exit 1
+fi
+
+if ! docker image inspect "${COMPOSE_PROJECT_NAME:-llm}-rust" >/dev/null 2>&1; then
+  echo "First run: building the Rust box. This takes a few minutes, once."
+  docker compose build rust
+fi
+
+tty=()
+[ -t 0 ] || tty=(-T)
+exec docker compose --progress quiet run --rm ${tty[@]+"${tty[@]}"} rust bash scripts/tutor/tutor.sh "$@"
