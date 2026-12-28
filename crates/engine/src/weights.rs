@@ -4,7 +4,7 @@
 //! a text header in JSON naming each table and its shape, then every number as
 //! 4 bytes (smallest byte first), table after table.
 //!
-//! Left for the operator to write by hand. You may add `serde_json` to the
+//! Left for the operator to write by hand. `serde_json` is already in the
 //! crate for the header.
 
 /// One named table of numbers, flattened row by row.
