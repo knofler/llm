@@ -4,8 +4,21 @@
 #   ./learn 2        go to stage 2
 #   ./learn status   show progress
 #   ./learn reset    forget progress (your code is not touched)
+#   ./learn train    watch a small model train (uses the Mac GPU, so not Docker)
 set -euo pipefail
 cd "$(dirname "$0")"
+
+# Training runs on the host: Docker on a Mac cannot reach the GPU. It uses training/'s own uv venv.
+if [ "${1:-}" = train ]; then
+  shift
+  command -v uv >/dev/null || { echo "uv not found: brew install uv"; exit 1; }
+  if [ ! -d "${UV_PROJECT_ENVIRONMENT:-training/.venv}" ]; then
+    echo "First run: setting up training/.venv (about 1 GB), once."
+    ./training/setup.sh
+  fi
+  cd training
+  exec uv run --frozen --python 3.12 python -u watch.py "$@"
+fi
 
 if ! docker info >/dev/null 2>&1; then
   echo "Docker is not running. Start Docker Desktop, then run ./learn again."
