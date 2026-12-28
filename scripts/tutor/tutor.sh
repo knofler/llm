@@ -16,7 +16,7 @@ put() { { grep -v "^$1=" "$SAVE" 2>/dev/null; echo "$1=$2"; } > "$SAVE.tmp"; mv 
 
 say() { printf '%s\n' "$@"; }
 bye() { say "" "Saved. Run ./learn to carry on from here."; exit 0; }
-prompt() { REPLY=; read -r -e -p "$1" REPLY || bye; [ "$REPLY" = q ] && bye; }
+prompt() { REPLY=; read -r -e -p "$1" REPLY || bye; case "$REPLY" in q|Q|quit|Quit|QUIT) bye ;; esac; }
 
 # Compare answers ignoring case, spaces and punctuation between items.
 norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -d " ,\"'\`"; }
@@ -104,7 +104,7 @@ workshop() {
     "The one test: $TEST (crates/engine/tests/$TEST.rs)"
   local used
   while true; do
-    say "" "[t] run the test  [h] hint  [i] the idea again  [v] full test output  [q] stop"
+    say "" "[t] run the test  [h] hint  [i] the idea again  [v] full test output  [e] explain the error  [q] stop"
     prompt "> "
     case "$REPLY" in
       t) if run_test; then passed; return; fi ;;
@@ -162,6 +162,10 @@ while [ "$step" -le "$STEPS" ]; do
 done
 
 if [ "$(get "done_$STAGE" 0)" = 1 ]; then
-  say "" "You have finished this stage. ./learn $((STAGE + 1)) goes on, or keep tinkering here."
+  if [ -f "$DIR/stage$((STAGE + 1)).sh" ]; then
+    say "" "You have finished this stage. ./learn $((STAGE + 1)) goes on, or keep tinkering here."
+  else
+    say "" "You have finished the last stage. Try ./learn train, or keep tinkering here."
+  fi
 fi
 workshop

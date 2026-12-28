@@ -14,11 +14,11 @@ a cousin. Using the saved model to guess is inference."
 
 HINTS=(
   "Write pack first and print the bytes. unpack is the same walk in the same order."
-  "Look up u64::to_le_bytes, f32::to_le_bytes, from_le_bytes, chunks_exact, and serde_json."
+  "Look up u64::to_le_bytes, f32::to_le_bytes, from_le_bytes, chunks_exact, and serde_json (adding it needs the network once)."
   "How does unpack know how many numbers belong to each table? Which part of the header tells you?"
 )
 
 step_1() {
   say "" "$IDEA"
-  ask "Six numbers, 4 bytes each. How many bytes of numbers?" "24" "6 x 4 = 24, after the length and the header."
+  ask "Six numbers, 4 bytes each. How many bytes of numbers?" "24|24bytes" "6 x 4 = 24, after the length and the header."
 }

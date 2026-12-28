@@ -2,6 +2,9 @@
 
 The kernels here are Metal, run through torch.mps.compile_shader. The CUDA lines are
 printed for comparison and are never run: there is no NVIDIA GPU in this Mac.
+
+SPOILER: this file contains a working matrix multiply. If you want no spoilers,
+write your own in engine stage 4 (./learn 4) before reading on or running step 3.
 """
 
 import statistics
@@ -214,6 +217,8 @@ Read more
 def shared_memory(lib):
     print("""
 STEP 3 of 3: memory the team shares
+
+Spoiler: training/gpu.py holds a working matrix multiply. Write yours in ./learn 4 first if you want none.
 
 Each team has a small, fast scratch space. In a matrix multiply, neighbouring
 threads need the same input numbers. So the team loads a 16 x 16 tile of each input

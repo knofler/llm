@@ -22,5 +22,5 @@ HINTS=(
 step_1() {
   say "" "$IDEA"
   ask "Three dials, all equal. What share does each get? (a fraction)" "1/3|0\\.33+" "Equal dials, equal shares."
-  ask "The real letter's share goes up. Does the score go up or down?" "down" "Less wrong, lower score."
+  ask "The real letter's share goes up. Does the score go up or down?" "down|goesdown|itgoesdown|lower|goeslower|decreases" "Less wrong, lower score."
 }
