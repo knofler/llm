@@ -49,6 +49,8 @@ A lint check (`apps/web/scripts/guard.mjs`) fails the build if a term appears on
 ./learn gpu      # three GPU steps on the Mac, CUDA names beside Metal ones
 ```
 
+Suggested order: stages 1 to 4, then `./learn gpu` (it contains a working matrix multiply, so write yours in stage 4 first), then stages 5 to 7. `./learn train` fits any time.
+
 The tutor asks you to predict before it answers, names the file to edit, runs the stage test and gives graded hints. It never writes engine code. Progress is saved in `.learn-progress`.
 
 `./learn train` and `./learn gpu` run outside Docker: they need the Mac GPU, so they use `training/`'s uv venv. `./learn gpu` needs no NVIDIA card or CUDA simulator; it says where a Mac GPU differs from an NVIDIA one and links the docs.

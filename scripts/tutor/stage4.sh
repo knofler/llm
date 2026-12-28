@@ -10,7 +10,8 @@ end up close together. To guess the next letter, put the spots of the last few
 letters side by side and feed them through a layer of dials, then squash each
 result with tanh so it stays between -1 and 1."
 
-EARNED="A letter's spot is what engineers call an embedding. A layer of dials with a
+EARNED="Your thinking layer is a small matrix multiply. ./learn gpu shows one on the GPU.
+A letter's spot is what engineers call an embedding. A layer of dials with a
 squash, stacked, is an MLP. Learning from a handful of examples at a time is a batch."
 
 HINTS=(
