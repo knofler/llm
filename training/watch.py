@@ -21,6 +21,7 @@ from gpt_train import HERE, Gpt, GptConfig, batch_of, evaluate, load_corpus, lr_
 OUT = HERE / "runs" / "watch"
 BASE = {"lr": 3e-3, "layers": 3, "dim": 128, "ctx": 128, "dropout": 0.1, "steps": 1500}
 BATCH, HEADS, SEED, SAME = 32, 4, 1, 0.03
+SAVE_EVERY = 50  # steps; stopping the baseline loses at most this many
 # name: (lowest, highest, what it is). The limits keep every run under 20 minutes.
 KNOBS = {
     "lr": (1e-5, 1.0, "learning rate: how big each nudge is"),
@@ -59,15 +60,28 @@ def build(cfg: dict, vocab: int, device: str) -> Gpt:
     return Gpt(c).to(device)
 
 
-def train(cfg: dict, tok, splits, device) -> tuple[Gpt, float]:
+def train(cfg: dict, tok, splits, device, part: Path | None = None) -> tuple[Gpt, float]:
+    """`part` is a file to save progress in, so a stopped run carries on from there."""
     torch.manual_seed(SEED)
     model = build(cfg, tok.vocab_size, device)
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["lr"], betas=(0.9, 0.99), weight_decay=0.1)
     gen = torch.Generator().manual_seed(SEED)
-    steps, t0 = cfg["steps"], time.time()
+    steps, t0, start = cfg["steps"], time.time(), 0
+    if part and part.exists():
+        s = torch.load(part, map_location="cpu")
+        if s["cfg"] == cfg:
+            model.load_state_dict(s["model"])
+            opt.load_state_dict(s["opt"])
+            gen.set_state(s["gen"])
+            start = s["step"]
+            print(f"\nCarrying on from step {start}, where you stopped.")
     print(f"\n{sum(p.numel() for p in model.parameters()):,} numbers to learn · {steps} steps · on {device}")
     print(f"A blind guess among {tok.vocab_size} characters scores ln({tok.vocab_size}) = {math.log(tok.vocab_size):.2f}. Lower is better.\n")
-    for step in range(steps + 1):
+    for step in range(start, steps + 1):
+        if part and step > start and step % SAVE_EVERY == 0:
+            tmp = part.with_suffix(".tmp")
+            torch.save({"cfg": cfg, "step": step, "model": model.state_dict(), "opt": opt.state_dict(), "gen": gen.get_state()}, tmp)
+            tmp.replace(part)  # never leaves a half-written file
         if step % max(1, steps // 12) == 0 or step == steps:
             e = evaluate(model, splits, 10, BATCH, device)
             if not math.isfinite(e["val"]):
@@ -98,10 +112,13 @@ def baseline(tok, splits, device) -> tuple[Gpt, float]:
             model.load_state_dict(s["model"])
             print(f"\nUsing your earlier baseline run: unseen loss {s['val']:.2f}. (Delete training/runs/watch to train it again.)")
             return model, s["val"]
-    ask("First, the baseline run. Predict: what will the text look like at step 0?\n  a) random characters   b) real words   c) full sentences", ("a", "b", "c"))
-    print("Watch the very first sample to check.")
-    model, val = train(BASE, tok, splits, device)
+    part = OUT / "base.part.pt"
+    if not part.exists():
+        ask("First, the baseline run. Predict: what will the text look like at step 0?\n  a) random characters   b) real words   c) full sentences", ("a", "b", "c"))
+        print("Watch the very first sample to check.")
+    model, val = train(BASE, tok, splits, device, part)
     torch.save({"cfg": BASE, "val": val, "model": model.state_dict()}, saved)
+    part.unlink(missing_ok=True)
     return model, val
 
 
@@ -170,4 +187,4 @@ if __name__ == "__main__":
     try:
         main()
     except KeyboardInterrupt:
-        print("\nStopped. ./learn train picks up again; a finished baseline is kept.")
+        print("\nStopped. ./learn train picks up again; the baseline keeps its progress.")

@@ -14,7 +14,7 @@ a cousin. Using the saved model to guess is inference."
 
 HINTS=(
   "Write pack first and print the bytes. unpack is the same walk in the same order."
-  "Look up u64::to_le_bytes, f32::to_le_bytes, from_le_bytes, chunks_exact, and serde_json (adding it needs the network once)."
+  "Look up u64::to_le_bytes, f32::to_le_bytes, from_le_bytes, chunks_exact, and serde_json (already in the crate)."
   "How does unpack know how many numbers belong to each table? Which part of the header tells you?"
 )
 
