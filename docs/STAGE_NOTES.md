@@ -1,6 +1,6 @@
 # Stage notes
 
-Where each stage stands, updated from the work merged to `test`. Last updated 2026-12-25 (covers 2026-12-05 to 2026-12-16; earlier work is kept below).
+Where each stage stands, updated from the work merged to `test`. Last updated 2026-12-28 (engine status checked by running the stage tests; earlier work is kept below).
 
 The engine rule still holds: everything in `crates/engine` is written by hand by the project owner. Stage status below separates the **lesson** (website, both tracks) from the **engine** (hand-written Rust).
 
@@ -8,7 +8,7 @@ The engine rule still holds: everything in `crates/engine` is written by hand by
 
 | Stage | Plain name | Lesson (adults + kids) | Engine (Rust) |
 |---|---|---|---|
-| 1 | Letter-to-number book | live | `tokenizer` module in place |
+| 1 | Letter-to-number book | live | `tokenizer` scaffold: `todo!()` stubs plus one ignored target test. Not yet hand-written |
 | 2 | "What comes next" tally + dice roll | live (2026-11-26) | `bigram` scaffold: `todo!()` stubs plus one ignored target test (2026-11-30). Tally and sampler still to be hand-written |
 | 3 | Wrongness score + nudging | live (v0.4.0, 2026-11-27) | not started |
 | 4 | Letter map | live (v0.5.0, 2026-11-27) | not started |
@@ -16,7 +16,7 @@ The engine rule still holds: everything in `crates/engine` is written by hand by
 | 6 | Stack it, practise, let it write | live (v0.7.0, 2026-11-27) | not started |
 | 7 | Pack it into a file | live (v0.8.0, 2026-11-27) | not started |
 
-All seven lessons are published. No engine commits landed in this period (`crates/engine` is untouched since the stage 2 scaffold). The next engine work is stage 2: make `cargo test -- --ignored` pass for the bigram tally and sampler, by hand.
+All seven lessons are published. No engine commits landed in this period (`crates/engine` is untouched since the stage 2 scaffold). The next engine work is stage 1: make the tokenizer test pass, by hand (session page: `docs/sessions/stage1.html`).
 
 ## This period's changes (2026-12-05 to 2026-12-16)
 
@@ -57,6 +57,7 @@ How this connects to the course: stage 6 ("let it write") and stage 7 ("pack it 
 - A separate `build` service means `next build` can no longer overwrite the dev server's output.
 
 ## Open items
+- Stage 1 engine: hand-write the tokenizer.
 - Stage 2 engine: hand-write the tally and sampler.
 - Stages 3 to 7 engine modules: no scaffold yet.
 - Decide whether the training sandbox gets a lesson of its own or stays a lab appendix. It now covers pretraining, export, KV cache, rope, SFT and DPO, so the case for a lesson is stronger.
