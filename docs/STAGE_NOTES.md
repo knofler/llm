@@ -16,7 +16,7 @@ The engine rule still holds: everything in `crates/engine` is written by hand by
 | 6 | Stack it, practise, let it write | live (v0.7.0, 2026-11-27) | not started |
 | 7 | Pack it into a file | live (v0.8.0, 2026-11-27) | not started |
 
-All seven lessons are published. No engine commits landed in this period (`crates/engine` is untouched since the stage 2 scaffold). The next engine work is stage 1: make the tokenizer test pass, by hand (session page: `docs/sessions/stage1.html`).
+All seven lessons are published. No engine commits landed in this period (`crates/engine` is untouched since the stage 2 scaffold). The next engine work is stage 1: make the tokenizer test pass, by hand (run `./learn`).
 
 ## This period's changes (2026-12-05 to 2026-12-16)
 

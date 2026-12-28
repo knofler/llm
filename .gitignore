@@ -34,3 +34,6 @@ training/adapters/
 training/fused/
 training/*.pt
 training/runs/
+
+# ./learn tutor progress (per person)
+.learn-progress*
