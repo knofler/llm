@@ -45,9 +45,12 @@ A lint check (`apps/web/scripts/guard.mjs`) fails the build if a term appears on
 ./learn          # carry on where you stopped
 ./learn 2        # go to stage 2
 ./learn status   # progress
+./learn train    # watch a small model train, change one setting, predict the effect
 ```
 
 The tutor asks you to predict before it answers, names the file to edit, runs the stage test and gives graded hints. It never writes engine code. Progress is saved in `.learn-progress`.
+
+`./learn train` is the one command that runs outside Docker: it needs the Mac GPU, so it uses `training/`'s uv venv.
 
 ## Run locally (Docker only)
 
