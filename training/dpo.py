@@ -133,7 +133,7 @@ def sample_answers(model, words, tok, device, k=4, temperature=0.8, max_new=95, 
     return out
 
 
-def sampled_pairs(model, pairs, tok, device, k=4, cache: Path | None = None, gen=None, tag: str = "", balance=False, once=False, keep_missing=0.0, twice="sampled"):
+def sampled_pairs(model, pairs, tok, device, k=4, cache: Path | None = None, gen=None, tag: str = "", balance=False, once=False, keep_missing=0.0, twice="sampled", triplet=False):
     """On-policy pairs: sample the SFT model k times per question and judge each answer.
 
     chosen is a clean answer (or the corpus line, when the model never answered
@@ -148,7 +148,10 @@ def sampled_pairs(model, pairs, tok, device, k=4, cache: Path | None = None, gen
     as a share of the once-vs-twice count, so the model is not pushed to drop
     the word altogether. twice="stuffed" makes the rejected answer the chosen one
     with exactly one more copy of the word: the first copy then cancels out in
-    the log-ratio, and the only signal left is "don't say it again"."""
+    the log-ratio, and the only signal left is "don't say it again".
+
+    triplet=True is round 3: only questions where the model gave all three kinds,
+    two pairs each (clean over missing, clean over repeat), listed side by side."""
     first = {}
     for word, line in pairs:  # one question per word: the same word twice would share samples
         first.setdefault(word, line)
@@ -167,6 +170,11 @@ def sampled_pairs(model, pairs, tok, device, k=4, cache: Path | None = None, gen
             v = judge(word, ans, stopped)
             kinds[v] += 1
             by.setdefault(v, ans)
+        if triplet:
+            if {"clean", "missing", "repeats"} <= by.keys():
+                by_fail["missing"].append((word, by["clean"], by["missing"]))
+                by_fail["repeats"].append((word, by["clean"], by["repeats"]))
+            continue
         if once:
             if "clean" in by:
                 if "missing" in by:
@@ -179,6 +187,8 @@ def sampled_pairs(model, pairs, tok, device, k=4, cache: Path | None = None, gen
         for fail in by_fail:
             if fail in by:
                 by_fail[fail].append((word, by.get("clean", line), by[fail]))
+    if triplet:
+        return [pair for two in zip(by_fail["missing"], by_fail["repeats"]) for pair in two], kinds
     if once:
         miss = by_fail["missing"]
         keep = min(len(miss), round(keep_missing * len(by_fail["repeats"])))
@@ -294,7 +304,7 @@ def main():
     ap.add_argument("--lr", type=float, default=1e-5)
     ap.add_argument("--warmup", type=int, default=30)
     ap.add_argument("--beta", type=float, default=0.1)
-    ap.add_argument("--pairs", choices=["sampled", "once", "corpus"], default="sampled", help="sampled: the model's own answers, clean vs failed; once: round 2, its own clean answer vs its own repeat; corpus: real lines only (reward-hacks)")
+    ap.add_argument("--pairs", choices=["sampled", "once", "triplet", "corpus"], default="sampled", help="sampled: the model's own answers, clean vs failed; once: round 2, its own clean answer vs its own repeat; triplet: round 3, both of those for the same questions; corpus: real lines only (reward-hacks)")
     ap.add_argument("--nll", type=float, default=0.0, help="weight of an NLL term on the chosen answers (RPO); stops DPO lowering both answers at once")
     ap.add_argument("--twice", choices=["sampled", "stuffed"], default="sampled", help="--pairs once: rejected is the model's own repeat, or its clean answer with one more copy of the word")
     ap.add_argument("--keep-missing", type=float, default=0.0, help="--pairs once: clean-vs-missing pairs to add, as a share of the once-vs-twice pairs")
@@ -305,6 +315,7 @@ def main():
     ap.add_argument("--eval-every", type=int, default=50)
     ap.add_argument("--follow-n", type=int, default=200)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--order-seed", type=int, help="shuffle only the batch order; the questions and samples stay the same")
     ap.add_argument("--device")
     a = ap.parse_args()
 
@@ -343,8 +354,8 @@ def main():
         t0 = time.time()
         tag, once = f"{a.checkpoint}@{saved['step']}", a.pairs == "once"
         cache = lambda split: HERE / "runs" / f"dpo-samples-{Path(a.checkpoint).parent.name}-k{a.k}-{split}.json"
-        train_pref, sampled_kinds = sampled_pairs(model, train_pairs[: a.questions], tok, device, a.k, cache("train"), gen, tag, a.balance, once, a.keep_missing, a.twice)
-        val_pref, _ = sampled_pairs(model, held, tok, device, a.k, cache("held"), gen, tag, a.balance, once, a.keep_missing, a.twice)
+        train_pref, sampled_kinds = sampled_pairs(model, train_pairs[: a.questions], tok, device, a.k, cache("train"), gen, tag, a.balance, once, a.keep_missing, a.twice, a.pairs == "triplet")
+        val_pref, _ = sampled_pairs(model, held, tok, device, a.k, cache("held"), gen, tag, a.balance, once, a.keep_missing, a.twice, a.pairs == "triplet")
         total = sum(sampled_kinds.values())
         print(f"sampled {total:,} base-model answers to {total // a.k:,} questions in {time.time() - t0:.0f}s: " + ", ".join(f"{k} {v / total:.0%}" for k, v in sampled_kinds.items()))
 
@@ -369,7 +380,9 @@ def main():
     best = {"step": 0, "devClean": base_dev}
     torch.save({"cfg": {**saved["cfg"]}, "tokenizer": tok_dict, "step": 0, "model": model.state_dict()}, best_file)
     evals, log = [], []
-    order = torch.randperm(len(train_pref), generator=gen)
+    order_gen = gen if a.order_seed is None else torch.Generator().manual_seed(a.order_seed)
+    group = 2 if a.pairs == "triplet" else 1  # a question's two pairs stay in one batch
+    order = (torch.randperm(len(train_pref) // group, generator=order_gen)[:, None] * group + torch.arange(group)).flatten()
     t0 = time.time()
     for step in range(1, a.steps + 1):
         for g in opt.param_groups:
@@ -423,7 +436,7 @@ def main():
     rnd = lambda d: {k: (rnd(v) if isinstance(v, dict) else round(v, 4) if isinstance(v, float) else v) for k, v in d.items()}
     report = {"base": {"checkpoint": str(Path(a.checkpoint).resolve().relative_to(HERE)), "step": saved["step"], **rnd(base)}, "tuned": rnd(tuned), "last": rnd(last), "baseDevClean": base_dev,
               "pairs": {"train": len(train_pref), "heldOut": len(val_pref), "asked": len(ask)},
-              "pairsFrom": a.pairs, "balance": a.balance, "keepMissing": a.keep_missing, "nll": a.nll, "twice": a.twice, "sampledKinds": sampled_kinds, "k": a.k, "steps": a.steps, "batch": a.batch, "lr": a.lr, "beta": a.beta, "stuff": a.stuff, "seconds": round(seconds, 1), "device": device, "evals": evals}
+              "pairsFrom": a.pairs, "orderSeed": a.order_seed, "balance": a.balance, "keepMissing": a.keep_missing, "nll": a.nll, "twice": a.twice, "sampledKinds": sampled_kinds, "k": a.k, "steps": a.steps, "batch": a.batch, "lr": a.lr, "beta": a.beta, "stuff": a.stuff, "seconds": round(seconds, 1), "device": device, "evals": evals}
     (out / "summary.json").write_text(json.dumps(report, indent=1) + "\n")
     print(f"{seconds:.0f}s of tuning · summary → {out / 'summary.json'}")
 
