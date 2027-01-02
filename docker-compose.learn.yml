@@ -1,0 +1,42 @@
+# The lessons page on this Mac: http://localhost:3330/type
+# Shares the compose project "myai" (operator's container rule), on its own
+# network and volumes.
+#   start: docker compose -f docker-compose.learn.yml up -d llm-learn
+#   stop:  docker compose -f docker-compose.learn.yml stop llm-learn
+# ALWAYS name the service. NEVER run `down` or `--remove-orphans` with this
+# file: the project holds other services. Compose warns about them as
+# "orphans"; leave them alone.
+# The first start installs packages and takes a few minutes.
+name: myai
+
+services:
+  llm-learn:
+    container_name: llm-learn
+    init: true # so stop ends it cleanly
+    image: node:22-bookworm-slim
+    working_dir: /app/apps/web
+    command: sh -c "npm ci --no-audit --no-fund && npm run dev -- -H 0.0.0.0 -p 3000"
+    ports:
+      - "127.0.0.1:3330:3000"
+    volumes:
+      - ./:/app
+      - llm-learn-node-modules:/app/apps/web/node_modules
+      - llm-learn-next:/app/apps/web/.next
+    environment:
+      NEXT_TELEMETRY_DISABLED: "1"
+      WATCHPACK_POLLING: "true"
+    networks: [llm-learn]
+    mem_limit: 1536m
+    restart: "no"
+
+networks:
+  llm-learn:
+    name: llm-learn
+    # Pinned: Docker's default pick has collided with private IPs before.
+    ipam:
+      config:
+        - subnet: 10.89.1.0/24
+
+volumes:
+  llm-learn-node-modules:
+  llm-learn-next:
