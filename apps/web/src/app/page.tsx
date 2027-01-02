@@ -46,6 +46,14 @@ function AdultHome() {
           );
         })}
       </ol>
+      <Link href="/type" className="grid gap-2 rounded-[10px] border border-a-acc bg-a-panel p-5 transition-colors hover:bg-a-node sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+        <span className="grid gap-1.5">
+          <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-a-acc">New track · type it yourself</span>
+          <b className="font-display text-xl font-semibold leading-tight">Write the model yourself, one line at a time</b>
+          <span className="text-a-stand">Real Python in your browser. You type every line; the page checks what it does. The first three stages are open.</span>
+        </span>
+        <span className="font-display text-sm font-semibold text-a-acc">Start typing →</span>
+      </Link>
       <Link href="/lab" className="grid gap-2 rounded-[10px] border border-a-acc bg-a-panel p-5 transition-colors hover:bg-a-node sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
         <span className="grid gap-1.5">
           <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-a-acc">After the stages · training lab</span>

@@ -106,3 +106,9 @@ test("layout and sitemap carry followed link-back and JSON-LD author/creator/pub
   const sitemap = readFileSync(join(app, "src", "app", "sitemap.ts"), "utf8");
   assert.match(sitemap, /url:\s*SITE_URL/);
 });
+
+test("the type track: stage 2 may use the first names, stages 0 and 1 may not", () => {
+  check({ "src/content/type/stage2.ts": 'export const s = "a tokenizer";' }, 0);
+  check({ "src/content/type/stage1.ts": 'export const s = "a tokenizer";' }, 1, /stage 1 word/);
+  check({ "src/content/type/stage2.ts": 'export const s = "a bigram";' }, 1, /stage 2 word/);
+});

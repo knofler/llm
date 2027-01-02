@@ -26,6 +26,7 @@ const stages = [...ladder.matchAll(/\{\s*n:\s*(\d+)[^}]*?terms:\s*\[([^\]]*)\]/g
 const common = new Set([...(ladder.match(/COMMON_WORDS\s*=\s*\[([^\]]*)\]/)?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((t) => t[1].toLowerCase()));
 if (stages.length < 7) fail([`guard: could not read the word ladder from ${relative(root, ladderFile)}`]);
 
+const TYPE_STAGE_LADDER = { 2: 1 };
 const skip = new Set([ladderFile, join(src, "lib", "utils.ts")]);
 const files = walk(src).filter((f) => /\.(tsx?|css|mjs)$/.test(f) && !skip.has(f) && !f.includes(`${sep}components${sep}ui${sep}`));
 
@@ -72,6 +73,10 @@ console.log(`guard: ${files.length} files clean (word ladder + no blue)`);
 function stageOf(rel) {
   // The training lab comes after all seven stages, so every name is fair game there.
   if (/(?:^|\/)lab\//.test(rel)) return stages.length + 1;
+  // The type-it-yourself track: content/type/stageN.ts. Its stages 0 and 1 come
+  // before any name is earned; its stage 2 earns the names of ladder stage 1.
+  const typed = rel.match(/(?:^|\/)content\/type\/stage(\d+)\.ts$/);
+  if (typed) return TYPE_STAGE_LADDER[typed[1]] ?? 0;
   const m = rel.match(/(?:^|\/)stage(\d+)\//) || rel.match(/app\/learn\/(\d+)\//);
   return m ? Number(m[1]) : 0;
 }
