@@ -68,7 +68,7 @@ elif value != len(text):
       title: "A row of numbers, all at once",
       idea: "A model is rows and grids of numbers, and sums done on whole rows at a time.",
       predict: { q: "Take the row 1, 2, 3 and double it. What comes out?", options: ["1, 2, 3, 1, 2, 3", "2, 4, 6", "12"], right: 1 },
-      task: "Make a numpy row holding 1, 2 and 3, and double it.",
+      task: "In one line, with no name for it, make a numpy row holding 1, 2 and 3 and double it.",
       check: `import ast
 if "array" not in attrs or not any(isinstance(x, ast.BinOp) for x in ast.walk(tree)):
     why = "Make the row with numpy's array tool and let one sum double all of it."

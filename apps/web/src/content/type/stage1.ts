@@ -63,6 +63,10 @@ if out is None:
     why = "get ran but gave nothing back."
 elif not isinstance(out, str) or len(out) < 10000:
     why = "get should give back the article text and nothing else."
+elif "Morse" not in get("Morse code"):
+    why = "get should work for a title with a space in it, such as Morse code."
+elif "Ada" not in get("Ada Lovelace"):
+    why = "get should work for every title in titles, exactly as it is written there."
 elif get("Abacus") == out:
     why = "get gives the same page whatever title you ask for."`,
       hints: ["It is your last two lines again, with the title swapped for whatever the tool was given, plus one line that hands the text back.", "def starts the tool; return hands a value back.", 'Outline: def get(_____): / url = ... quote(_____) / page = ... / return page["_____"]["_____"][_]["_______"]'],
@@ -124,7 +128,7 @@ elif raw[len(pages[0])] != chr(10):
       title: "Decide what may be seen",
       idea: "Every different character costs the model dials. Rare symbols appear a handful of times each and teach nothing, so you decide what it is allowed to see.",
       predict: { q: "If the text is lowercased first, do capital letters need to be allowed?", options: ["Yes", "No"], right: 1 },
-      task: 'Make a name called allowed: the characters you keep. Take the small letters, digits, the space, the new line and some punctuation. Write them in one piece of text and put it through set().',
+      task: 'Make a name called allowed: the characters you keep. Take the small letters, digits, the space, the new line and some punctuation. Write them in one piece of text and put it through set(). Keep 60 characters or fewer.',
       makes: ["allowed"],
       check: `have = frozenset(allowed)
 missing = [c for c in "abcdefghijklmnopqrstuvwxyz 0123456789." if c not in have]

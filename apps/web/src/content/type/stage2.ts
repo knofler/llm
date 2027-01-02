@@ -80,7 +80,7 @@ if not isinstance(out, str):
     why = "decode should give back one piece of text, not a list."
 elif out != probe:
     why = f"Putting {probe[:20]!r} through and back gave {out[:20]!r}."`,
-      hints: ["Look each number up in the list, then glue the characters with nothing between.", '"".join(...) again, and chars[i].', 'Outline: decode = lambda ids: "".____(_____[i] for i in ids)'],
+      hints: ["Look each number up in the list, then glue the characters with nothing between.", '"".join(...) again, and chars[i].', 'Outline: decode = ______ ids: "".____(_____[i] for i in ids)'],
       manual: manual("Python manual: str.join", "library/stdtypes.html#str.join"),
       shown: "KXNkaSBuaSBpIHJvZiBdaVtzcmFoYyhuaW9qLiIiIDpzZGkgYWRibWFsID0gZWRvY2Vk",
     },

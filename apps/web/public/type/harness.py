@@ -14,18 +14,32 @@ class _Reply(io.BytesIO):
 
 def _saved_reply(url):
     from urllib.parse import parse_qs, urlparse
-    title = parse_qs(urlparse(url).query).get("titles", [""])[0]
+    # As Wikipedia reads a title: _ is a space, and only the first letter's case is forgiven.
+    title = parse_qs(urlparse(url).query).get("titles", [""])[0].replace("_", " ")
     for name, text in SAVED.items():
-        if name.lower() == title.lower():
+        if name == title[:1].upper() + title[1:]:
             body = {"query": {"pages": [{"title": name, "extract": text}]}}
             return _Reply(json.dumps(body).encode())
     raise OSError(f"no saved copy of the page {title!r}")
+
+
+def _refuse_as_outside(ask):
+    """Fail where the downloaded program would fail: a tab forgives these, Python does not."""
+    from http.client import InvalidURL
+    url = ask if isinstance(ask, str) else ask.full_url
+    if any(not "!" <= c <= "~" for c in url):
+        raise InvalidURL(f"URL can't contain control characters or spaces: {url[-40:]!r}")
+    if not url.startswith(NS.get("api", "")):
+        raise OSError("the address does not begin with api")
+    if isinstance(ask, str) or not ask.has_header("User-agent"):
+        raise OSError("HTTP Error 403: the request does not say who is asking")
 
 
 def _browser_urlopen(ask, *args, **kwargs):
     """urllib.request.urlopen for a browser tab: the tab has no sockets."""
     import js
     url = ask if isinstance(ask, str) else ask.full_url
+    _refuse_as_outside(ask)
     if REPLAY:
         return _saved_reply(url)
     xhr = js.XMLHttpRequest.new()
@@ -115,6 +129,12 @@ def _memory():
 
 def _plain(err):
     names = ", ".join(k for k, _ in _memory()) or "none yet"
+    if type(err).__name__ == "InvalidURL":
+        return "An address cannot hold a bare space. Make the title safe before it goes in."
+    if str(err).startswith("HTTP Error 403"):
+        return "Wikipedia turns away a program that does not say who is asking. Send me as the headers."
+    if str(err) == "the address does not begin with api":
+        return "Build the address on api: it says which site to ask, and for what."
     if isinstance(err, SyntaxError):
         return "Python could not read the line. Look at the brackets, quotes and colons."
     if isinstance(err, NameError):

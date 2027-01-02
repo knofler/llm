@@ -4,7 +4,7 @@
 // worker and starting a fresh one; memory is then rebuilt from accepted lines.
 
 // Bump when anything in public/type changes, so no stale copy is used.
-const VERSION = "1";
+const VERSION = "2";
 
 export type Result = {
   status: "accepted" | "wrong" | "error";

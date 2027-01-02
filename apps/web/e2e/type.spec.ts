@@ -23,14 +23,38 @@ async function predict(page: Page, step: Step) {
   await page.getByRole("button", { name: step.predict.options[step.predict.right], exact: true }).click();
 }
 
-async function pass(page: Page, step: Step, shot?: string) {
+async function pass(page: Page, step: Step, shot?: string, predicted = false) {
   await expect(page.getByRole("heading", { name: step.title })).toBeVisible();
-  await predict(page, step);
+  if (!predicted) await predict(page, step);
   await type(page, unscramble(step.shown));
   await expect(result(page)).toHaveAttribute("data-status", "passed", { timeout: 90_000 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   if (shot) await page.screenshot({ path: shot, fullPage: true });
   await page.getByRole("button", { name: "Next" }).click();
+}
+
+// Lines the tab would forgive but plain Python would not: [replace, with, status, message].
+const SLIPS: Record<string, [string, string, string, string][]> = {
+  page: [[", headers=me", "", "error", "who is asking"]],
+  get: [
+    [", headers=me", "", "wrong", "HTTP Error 403"],
+    ["quote(title)", "title", "wrong", "space"],
+    ["quote(title)", "quote(title.lower())", "wrong", "no saved copy"],
+    ['api + "&titles="', '"https://en.wikipedia.org/w/api.php?titles="', "wrong", "does not begin with api"],
+  ],
+};
+
+async function refused(page: Page, step: Step) {
+  await expect(page.getByRole("heading", { name: step.title })).toBeVisible();
+  await predict(page, step);
+  const line = unscramble(step.shown);
+  for (const [from, to, status, says] of SLIPS[step.id]) {
+    expect(line).toContain(from);
+    await type(page, line.replace(from, to));
+    await expect(result(page)).toContainText(says, { timeout: 90_000 });
+    await expect(result(page)).toHaveAttribute("data-status", status);
+    await guess(page);
+  }
 }
 
 const guess = async (page: Page) => {
@@ -89,7 +113,10 @@ test("the three stages, wrong lines, from blank and the program", async ({ page 
       await type(page, unscramble(first.shown));
       await page.getByRole("button", { name: "Next" }).click();
     }
-    for (const step of stage.steps) await pass(page, step, step.id === "loop" || step.id === "stoi" ? shot(step.id) : undefined);
+    for (const step of stage.steps) {
+      if (step.id in SLIPS) await refused(page, step);
+      await pass(page, step, step.id === "loop" || step.id === "stoi" ? shot(step.id) : undefined, step.id in SLIPS);
+    }
     await expect(page.getByTestId("stage-done")).toBeVisible();
   }
   await page.screenshot({ path: shot("stage-2-done"), fullPage: true });
